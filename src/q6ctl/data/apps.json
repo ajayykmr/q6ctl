@@ -1,0 +1,38 @@
+{
+  "_comment": "Apps installed from their latest GitHub release. Add your own in apps.json in the q6ctl config folder (same shape; an entry with the same name replaces the bundled one). asset_prefer is an optional substring that narrows which release file is picked, before the CPU-architecture match.",
+  "apps": [
+    {
+      "name": "Projectivy Launcher",
+      "repo": "spocky/miproja1",
+      "package": "com.spocky.projengmenu",
+      "set_home_activity": "com.spocky.projengmenu/com.spocky.projengmenu.ui.home.MainActivity",
+      "closed_source": true,
+      "note": "Closed source, but long-standing and widely used. Installing it also registers it as the preferred Home app; `q6ctl launcher set` makes that stick."
+    },
+    {
+      "name": "Wholphin",
+      "repo": "damontecres/Wholphin",
+      "package": "com.github.damontecres.wholphin",
+      "note": "Open-source Jellyfin client for Android TV. Installing is a version-check no-op unless a newer release exists."
+    },
+    {
+      "name": "SmartTube",
+      "repo": "yuliskov/SmartTube",
+      "package": "org.smarttube.stable",
+      "note": "Ad-free YouTube client."
+    },
+    {
+      "name": "TizenTube Cobalt",
+      "repo": "reisxd/TizenTubeCobalt",
+      "package": "io.gh.reisxd.tizentube.cobalt",
+      "note": "Android TV port of TizenTube (not reisxd/TizenTube, which is Samsung Tizen only)."
+    },
+    {
+      "name": "TV Bro",
+      "repo": "truefedex/tv-bro",
+      "package": "com.phlox.tvwebbrowser",
+      "asset_prefer": "geckoExcluded",
+      "note": "Open-source Android TV browser with built-in ad blocking. Releases also vary by build (geckoExcluded/geckoIncluded); the smaller geckoExcluded build uses the system WebView. Replaces the stock browser (com.tcl.browser, disabled by debloat)."
+    }
+  ]
+}

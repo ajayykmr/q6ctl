@@ -1,0 +1,18 @@
+{
+  "_comment": "Private DNS (DNS-over-TLS) hostnames offered by `q6ctl dns set`. 'default' is used when no hostname is given.",
+  "default": "adguard",
+  "providers": {
+    "adguard": {
+      "label": "AdGuard DNS (ads/trackers, no account needed)",
+      "hostname": "dns.adguard.com"
+    },
+    "adguard-family": {
+      "label": "AdGuard Family (adds adult-content filtering)",
+      "hostname": "dns-family.adguard.com"
+    },
+    "custom": {
+      "label": "Custom hostname (for example your own NextDNS ID)",
+      "hostname": null
+    }
+  }
+}

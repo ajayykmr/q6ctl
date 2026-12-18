@@ -1,0 +1,181 @@
+{
+  "_comment": "Debloat catalog for the TCL Q6C (model 'Smart TV Pro', codename G08), seeded from `pm list packages` on a real unit. action: disable | uninstall | skip. risk: low | medium | critical. Only pre-installed TCL/system apps belong here. Both actions are reversible without root: the APK stays on the read-only /system partition (`q6ctl debloat restore`).",
+  "packages": [
+    {
+      "id": "com.tcl.waterfall.overseas",
+      "displayName": "TCL Waterfall (system UI service)",
+      "category": "system-critical",
+      "action": "skip",
+      "risk": "critical",
+      "note": "Present on the Q6C. Community reports: causes a Google TV logo boot loop if disabled/removed. Never touch."
+    },
+    {
+      "id": "com.android.location.fused",
+      "displayName": "Fused Location Provider",
+      "category": "system-critical",
+      "action": "skip",
+      "risk": "critical",
+      "note": "Present on the Q6C. Community reports: causes a boot loop if disabled/removed. Never touch."
+    },
+    {
+      "id": "com.google.android.apps.tv.launcherx",
+      "displayName": "Google TV stock launcher",
+      "category": "system-critical",
+      "action": "skip",
+      "risk": "critical",
+      "note": "Stock Google TV launcher. Managed only by `q6ctl launcher`, never by debloat. It must be disabled together with com.google.android.tungsten.setupwraith, setupwraith first: disabling this one alone leaves setupwraith's broken RecoveryActivity as the top Home candidate, which boot-looped the TV. Re-enable launcherx first (docs/recovery.md)."
+    },
+    {
+      "id": "com.google.android.tungsten.setupwraith",
+      "displayName": "Google TV setup/recovery (RecoveryActivity)",
+      "category": "system-critical",
+      "action": "skip",
+      "risk": "critical",
+      "note": "Google TV's RecoveryActivity Home fallback, which can't load on this TV. Managed only by `q6ctl launcher`, together with launcherx: disabled first, re-enabled last (docs/recovery.md)."
+    },
+    {
+      "id": "com.tcl.channelplus",
+      "displayName": "TCL Channel+",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL content/channel aggregator app."
+    },
+    {
+      "id": "com.tcl.dashboard",
+      "displayName": "TCL Dashboard",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "medium",
+      "note": "TCL home dashboard/widget layer. Disable rather than uninstall in case something else links to it."
+    },
+    {
+      "id": "com.tcl.esticker",
+      "displayName": "TCL eSticker",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL sticker/overlay feature."
+    },
+    {
+      "id": "com.tcl.eva",
+      "displayName": "TCL Eva (assistant)",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL's own assistant/helper app."
+    },
+    {
+      "id": "com.tcl.exhibit",
+      "displayName": "TCL Exhibit (T-Exhibition)",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "In-store demo/showcase mode app, irrelevant for home use."
+    },
+    {
+      "id": "com.tcl.gallery",
+      "displayName": "TCL Gallery",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL's own photo gallery app, redundant."
+    },
+    {
+      "id": "com.tcl.gamebar",
+      "displayName": "TCL Game Bar",
+      "category": "tcl-bloat",
+      "action": "skip",
+      "risk": "low",
+      "note": "Gaming overlay and game-mode toggle. Kept by default, since it's a feature rather than bloat. Change action to 'disable' to include it."
+    },
+    {
+      "id": "com.tcl.globalkeyoverlay",
+      "displayName": "TCL Global Key Overlay",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "medium",
+      "note": "Intercepts remote key events for TCL overlays -- disable (not uninstall) in case it's tied into other TCL system behavior."
+    },
+    {
+      "id": "com.tcl.hearaid",
+      "displayName": "TCL HearAid",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "Hearing-assist audio feature, safe to remove if unused."
+    },
+    {
+      "id": "com.tcl.hotelmenu",
+      "displayName": "TCL Hotel Menu",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "Hospitality/hotel-mode menu, irrelevant for home use."
+    },
+    {
+      "id": "com.tcl.magiconnectfree",
+      "displayName": "TCL MagiConnect",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL's phone-mirroring/casting companion app."
+    },
+    {
+      "id": "com.tcl.messagebox",
+      "displayName": "TCL Message Box",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL notification/message center."
+    },
+    {
+      "id": "com.tcl.smartalexa",
+      "displayName": "TCL Smart Alexa integration",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "medium",
+      "note": "Only disable if Alexa integration isn't used; otherwise skip."
+    },
+    {
+      "id": "com.tcl.suspension",
+      "displayName": "TCL Suspension (floating overlay)",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "medium",
+      "note": "Floating quick-action overlay -- disable rather than uninstall."
+    },
+    {
+      "id": "com.tcl.t_solo",
+      "displayName": "TCL T-Solo",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL standalone feature app, low confidence on exact purpose -- review before applying."
+    },
+    {
+      "id": "com.tcl.ui_mediaCenter",
+      "displayName": "TCL Media Center UI",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "medium",
+      "note": "TCL's own media center front-end, redundant once Projectivy/Wholphin/SmartTube are set up. Disable rather than uninstall."
+    },
+    {
+      "id": "com.tcl.usercenter",
+      "displayName": "TCL User Center",
+      "category": "tcl-bloat",
+      "action": "uninstall",
+      "risk": "low",
+      "note": "TCL account/profile management, not needed without a TCL account."
+    },
+    {
+      "id": "com.tcl.browser",
+      "displayName": "BrowseHere (TCL stock browser)",
+      "category": "stock-app-replaced",
+      "action": "disable",
+      "risk": "low",
+      "note": "TCL's factory browser, replaced by TV Bro. pm lists it as user-installed (Play Store updates it), so it's disabled, which `q6ctl debloat restore` reverses, rather than uninstalled like a user app."
+    }
+  ]
+}
