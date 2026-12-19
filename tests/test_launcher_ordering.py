@@ -32,8 +32,7 @@ class LauncherOrdering(unittest.TestCase):
     def run_op(self, op, fail_on, start):
         state = dict(start)
         with mock.patch.object(lc.adb, "shell", fake_shell(state, fail_on)), \
-                mock.patch.object(lc.adb, "is_preferred_home_activity", lambda p: True), \
-                mock.patch.object(lc.changelog, "append", lambda e: e):
+                mock.patch.object(lc.adb, "is_preferred_home_activity", lambda p: True):
             result = op()
         self.assertNotEqual(state, BOOT_LOOP, f"reached the boot-loop state: {state}")
         return state, result

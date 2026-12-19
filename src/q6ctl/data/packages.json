@@ -1,5 +1,5 @@
 {
-  "_comment": "Debloat catalog for the TCL Q6C (model 'Smart TV Pro', codename G08), seeded from `pm list packages` on a real unit. action: disable | uninstall | skip. risk: low | medium | critical. Only pre-installed TCL/system apps belong here. Both actions are reversible without root: the APK stays on the read-only /system partition (`q6ctl debloat restore`).",
+  "_comment": "Debloat catalog for the TCL Q6C (model 'Smart TV Pro', codename G08), seeded from `pm list packages` on a real unit. action: disable | uninstall | suspend | skip; suspend is for apps TCL's updater keeps bringing back. risk: low | medium | critical. Only pre-installed TCL/system apps belong here. Every action is reversible without root: the APK stays on the read-only /system partition (`q6ctl debloat restore`).",
   "packages": [
     {
       "id": "com.tcl.waterfall.overseas",
@@ -23,7 +23,7 @@
       "category": "system-critical",
       "action": "skip",
       "risk": "critical",
-      "note": "Stock Google TV launcher. Managed only by `q6ctl launcher`, never by debloat. It must be disabled together with com.google.android.tungsten.setupwraith, setupwraith first: disabling this one alone leaves setupwraith's broken RecoveryActivity as the top Home candidate, which boot-looped the TV. Re-enable launcherx first (docs/recovery.md)."
+      "note": "Stock Google TV launcher. Managed only by `q6ctl launcher`, never by debloat. It must be disabled together with com.google.android.tungsten.setupwraith, setupwraith first: disabling this one alone leaves setupwraith's broken RecoveryActivity as the top Home candidate, which boot-looped the TV. Re-enable launcherx first (troubleshooting.md)."
     },
     {
       "id": "com.google.android.tungsten.setupwraith",
@@ -31,7 +31,7 @@
       "category": "system-critical",
       "action": "skip",
       "risk": "critical",
-      "note": "Google TV's RecoveryActivity Home fallback, which can't load on this TV. Managed only by `q6ctl launcher`, together with launcherx: disabled first, re-enabled last (docs/recovery.md)."
+      "note": "Google TV's RecoveryActivity Home fallback, which can't load on this TV. Managed only by `q6ctl launcher`, together with launcherx: disabled first, re-enabled last (troubleshooting.md)."
     },
     {
       "id": "com.tcl.channelplus",
@@ -53,9 +53,9 @@
       "id": "com.tcl.esticker",
       "displayName": "TCL eSticker",
       "category": "tcl-bloat",
-      "action": "uninstall",
+      "action": "suspend",
       "risk": "low",
-      "note": "TCL sticker/overlay feature."
+      "note": "TCL sticker/overlay feature. TCL's updater (com.tcl.ttvs) updates it, and each update installs and enables it again but leaves it suspended, so it's suspended rather than removed."
     },
     {
       "id": "com.tcl.eva",
@@ -69,9 +69,9 @@
       "id": "com.tcl.exhibit",
       "displayName": "TCL Exhibit (T-Exhibition)",
       "category": "tcl-bloat",
-      "action": "uninstall",
+      "action": "suspend",
       "risk": "low",
-      "note": "In-store demo/showcase mode app, irrelevant for home use."
+      "note": "In-store demo/showcase mode app, irrelevant for home use. TCL's updater (com.tcl.ttvs) updates it, and each update installs and enables it again but leaves it suspended, so it's suspended rather than removed."
     },
     {
       "id": "com.tcl.gallery",
@@ -125,9 +125,9 @@
       "id": "com.tcl.messagebox",
       "displayName": "TCL Message Box",
       "category": "tcl-bloat",
-      "action": "uninstall",
+      "action": "suspend",
       "risk": "low",
-      "note": "TCL notification/message center."
+      "note": "TCL notification/message center. TCL's updater (com.tcl.ttvs) updates it, and each update installs and enables it again but leaves it suspended, so it's suspended rather than removed."
     },
     {
       "id": "com.tcl.smartalexa",
@@ -176,6 +176,110 @@
       "action": "disable",
       "risk": "low",
       "note": "TCL's factory browser, replaced by TV Bro. pm lists it as user-installed (Play Store updates it), so it's disabled, which `q6ctl debloat restore` reverses, rather than uninstalled like a user app."
+    },
+    {
+      "id": "tv.mopa.ginga",
+      "displayName": "Ginga (Brazilian broadcast interactivity)",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "low",
+      "note": "Ginga middleware, the interactive layer of Brazil's ISDB-Tb broadcast TV (TclMopaGinga). Unused outside Brazil."
+    },
+    {
+      "id": "com.tcl.ocean.instructions",
+      "displayName": "TCL e-manual",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "low",
+      "note": "The TV's built-in user manual (OceanInstructions)."
+    },
+    {
+      "id": "com.tcl.repairguide",
+      "displayName": "TCL Repair Guide",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "low",
+      "note": "TCL's repair and troubleshooting guide (RepairGuide)."
+    },
+    {
+      "id": "com.tcl.logkit",
+      "displayName": "TCL Logkit",
+      "category": "tcl-bloat",
+      "action": "disable",
+      "risk": "low",
+      "note": "TCL's log collection for its support team (Logkit)."
+    },
+    {
+      "id": "com.google.android.feedback",
+      "displayName": "Google Feedback",
+      "category": "google-unused",
+      "action": "disable",
+      "risk": "low",
+      "note": "Sends crash and feedback reports to Google when you choose Report. Crash dialogs still appear without it."
+    },
+    {
+      "id": "com.google.android.play.games",
+      "displayName": "Google Play Games",
+      "category": "google-unused",
+      "action": "disable",
+      "risk": "low",
+      "note": "Play Games profiles and achievements. Games still run without it."
+    },
+    {
+      "id": "com.google.android.youtube.tvmusic",
+      "displayName": "YouTube Music",
+      "category": "google-unused",
+      "action": "disable",
+      "risk": "low",
+      "note": "Disable only if you don't use YouTube Music. A Projectivy card for it disappears while it's disabled."
+    },
+    {
+      "id": "com.google.android.apps.tv.dreamx",
+      "displayName": "Google TV Ambient mode",
+      "category": "google-unused",
+      "action": "disable",
+      "risk": "medium",
+      "note": "Google TV's screensaver. Runs in the background (about 78 MB) even with the screensaver off. Leave it if you want Ambient mode: with it disabled, a turned-on screensaver falls back to Android's basic one."
+    },
+    {
+      "id": "com.google.android.youtube.tv",
+      "displayName": "YouTube",
+      "category": "kept",
+      "action": "skip",
+      "risk": "low",
+      "note": "Kept: casting YouTube from a phone needs it, even with SmartTube installed."
+    },
+    {
+      "id": "com.netflix.ninja",
+      "displayName": "Netflix",
+      "category": "kept",
+      "action": "skip",
+      "risk": "low",
+      "note": "Kept: in use. com.netflix.tokenmanager goes with it."
+    },
+    {
+      "id": "com.amazon.amazonvideo.livingroom",
+      "displayName": "Prime Video",
+      "category": "kept",
+      "action": "skip",
+      "risk": "low",
+      "note": "Kept: in use."
+    },
+    {
+      "id": "com.google.android.katniss",
+      "displayName": "Google Assistant",
+      "category": "kept",
+      "action": "skip",
+      "risk": "medium",
+      "note": "Kept: voice search from the remote's microphone button."
+    },
+    {
+      "id": "com.tcl.airplay2",
+      "displayName": "AirPlay",
+      "category": "kept",
+      "action": "skip",
+      "risk": "low",
+      "note": "Kept: AirPlay from Apple devices (with com.mediatek.AirplayAPK and com.mediatek.airplaydaemon)."
     }
   ]
 }

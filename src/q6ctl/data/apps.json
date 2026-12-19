@@ -1,5 +1,5 @@
 {
-  "_comment": "Apps installed from their latest GitHub release. Add your own in apps.json in the q6ctl config folder (same shape; an entry with the same name replaces the bundled one). asset_prefer is an optional substring that narrows which release file is picked, before the CPU-architecture match.",
+  "_comment": "The apps to have on the TV. Edit this file freely, or let `q6ctl apps add` and `q6ctl apps uninstall` keep it up to date. An entry with \"repo\" (GitHub OWNER/NAME) is installed from that repo's latest release, downloaded each time; asset_prefer optionally narrows which release file is picked, before the CPU-architecture match. An entry without \"repo\" is a Play Store app: q6ctl opens its Play Store page on the TV, and the Play Store keeps it updated. \"package\" is the Android package name; \"note\" is for you.",
   "apps": [
     {
       "name": "Projectivy Launcher",
@@ -22,17 +22,44 @@
       "note": "Ad-free YouTube client."
     },
     {
-      "name": "TizenTube Cobalt",
-      "repo": "reisxd/TizenTubeCobalt",
-      "package": "io.gh.reisxd.tizentube.cobalt",
-      "note": "Android TV port of TizenTube (not reisxd/TizenTube, which is Samsung Tizen only)."
-    },
-    {
       "name": "TV Bro",
       "repo": "truefedex/tv-bro",
       "package": "com.phlox.tvwebbrowser",
       "asset_prefer": "geckoExcluded",
       "note": "Open-source Android TV browser with built-in ad blocking. Releases also vary by build (geckoExcluded/geckoIncluded); the smaller geckoExcluded build uses the system WebView. Replaces the stock browser (com.tcl.browser, disabled by debloat)."
+    },
+    {
+      "name": "Projectivy Icon Pack",
+      "repo": "SicMundus86/ProjectivyIconPack",
+      "package": "dev.projectivy.blueprint.app",
+      "note": "Transparent icons for Projectivy's app cards. Apply it in Projectivy > Settings > Appearance > Cards > Icon Pack."
+    },
+    {
+      "name": "LocalSend",
+      "repo": "localsend/localsend",
+      "package": "org.localsend.localsend_app",
+      "note": "Send files between your phone or computer and the TV over Wi-Fi, without a cable or adb."
+    },
+    {
+      "name": "Spotify",
+      "package": "com.spotify.tv.android"
+    },
+    {
+      "name": "JioHotstar",
+      "package": "in.startv.hotstar"
+    },
+    {
+      "name": "Jellyfin",
+      "package": "org.jellyfin.androidtv",
+      "note": "Official Jellyfin client."
+    },
+    {
+      "name": "VLC",
+      "package": "org.videolan.vlc"
+    },
+    {
+      "name": "Ultimate File Manager",
+      "package": "za.kilowatch.ultimatefilemanager"
     }
   ]
 }

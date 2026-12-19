@@ -4,9 +4,10 @@ import os
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from q6ctl import apps, changelog, connect, debloat, dns, launcher, projectivy, ui, wallpapers
+from q6ctl import adb, apps, connect, debloat, dns, launcher, projectivy, tweaks, ui, wallpapers
 
 
 def result(stdout="", returncode=0, stderr=""):
@@ -16,11 +17,8 @@ def result(stdout="", returncode=0, stderr=""):
 class TempState(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.env = mock.patch.dict(os.environ, {"Q6CTL_STATE_DIR": self.tmp.name})
-        self.env.start()
 
     def tearDown(self):
-        self.env.stop()
         self.tmp.cleanup()
 
 
@@ -41,6 +39,59 @@ class WallpaperNames(unittest.TestCase):
         self.assertIn("'", wallpapers._remote("rain (4K).mp4"))
 
 
+class WallpaperPull(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _local(self, name, size):
+        with open(os.path.join(self.dir, name), "wb") as f:
+            f.write(b"x" * size)
+
+    def test_plan(self):
+        self._local("same.mp4", 3)
+        self._local("other.mp4", 2)
+        on_tv = {"new.mp4": 5, "same.mp4": 3, "other.mp4": 4, "c:d.mp4": 1, "a\\b.mp4": 1}
+        plan = {n: a for n, a, _ in wallpapers.plan_pull(
+            ["new.mp4", "same.mp4", "other.mp4", "gone.mp4", "c:d.mp4", "a\\b.mp4"], self.dir, on_device=on_tv)}
+        self.assertEqual(plan, {"new.mp4": "pull", "same.mp4": "already-here", "other.mp4": "differs",
+                                "gone.mp4": "not-on-tv", "c:d.mp4": "unsafe-name", "a\\b.mp4": "unsafe-name"})
+        forced = wallpapers.plan_pull(["same.mp4", "other.mp4"], self.dir, force=True, on_device=on_tv)
+        self.assertEqual([a for _, a, _ in forced], ["pull", "pull"])
+
+    def test_pull_lands_under_its_name(self):
+        def fake_pull(remote, local, **k):
+            self.assertTrue(os.path.basename(str(local)).endswith(".part"))
+            with open(local, "wb") as f:
+                f.write(b"data")
+            return result()
+
+        with mock.patch.object(wallpapers.adb, "pull", fake_pull):
+            r = wallpapers.pull([("a.mp4", "pull", 4)], self.dir)
+        self.assertEqual(r[0]["status"], "pulled")
+        self.assertEqual(sorted(os.listdir(self.dir)), ["a.mp4"])
+
+    def test_failed_pull_leaves_nothing(self):
+        def fake_pull(remote, local, **k):
+            with open(local, "wb") as f:
+                f.write(b"da")
+            return result(returncode=1, stderr="connection lost")
+
+        with mock.patch.object(wallpapers.adb, "pull", fake_pull):
+            r = wallpapers.pull([("a.mp4", "pull", 4)], self.dir)
+        self.assertEqual((r[0]["status"], r[0]["detail"]), ("failed", "connection lost"))
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_skipped_files_never_reach_adb(self):
+        with mock.patch.object(wallpapers.adb, "pull") as pull:
+            r = wallpapers.pull([("b.mp4", "differs", 4)], self.dir)
+        pull.assert_not_called()
+        self.assertEqual(r[0]["status"], "differs")
+
+
 class DnsChecks(unittest.TestCase):
     def test_hostname_validation(self):
         self.assertEqual(dns.check_hostname("dns.adguard.com"), "dns.adguard.com")
@@ -49,7 +100,7 @@ class DnsChecks(unittest.TestCase):
                 dns.check_hostname(bad)
 
     def test_one_default(self):
-        self.assertEqual(dns.default_hostname(), "dns.adguard.com")
+        self.assertEqual(dns.default_hostname(), "dns.adguard-dns.com")
 
     def test_tv_resolves(self):
         cases = [
@@ -71,7 +122,7 @@ class DnsSafety(TempState):
                 dns.enable("dns.adguard.com")
             shell.assert_not_called()
 
-    def test_tv_check_failure_reverts_and_logs_it(self):
+    def test_tv_check_failure_reverts(self):
         writes = []
         with mock.patch.object(dns, "probe_dot", lambda h: (True, "ok")), \
                 mock.patch.object(dns, "current", lambda: (None, None)), \
@@ -80,9 +131,23 @@ class DnsSafety(TempState):
             with self.assertRaises(ui.Failure):
                 dns.enable("dns.adguard.com")
         self.assertIn("settings delete global private_dns_mode", writes)
-        first, revert = changelog.read_module("dns_adblock")
-        self.assertEqual(revert["action"], "auto-revert")
-        self.assertEqual(revert["reverts"], first["timestamp"])
+
+    def test_half_written_change_is_put_back(self):
+        writes = []
+
+        def shell(cmd, **k):
+            writes.append(cmd)
+            if "private_dns_specifier dns.example.org" in cmd:
+                raise dns.adb.AdbError("connection lost")
+            return result()
+
+        with mock.patch.object(dns, "probe_dot", lambda h: (True, "ok")), \
+                mock.patch.object(dns, "current", lambda: ("opportunistic", None)), \
+                mock.patch.object(dns.adb, "shell", shell):
+            with self.assertRaises(dns.adb.AdbError):
+                dns.enable("dns.example.org")
+        self.assertEqual(writes[-2:], ["settings put global private_dns_mode opportunistic",
+                                       "settings delete global private_dns_specifier"])
 
 
 class DebloatState(unittest.TestCase):
@@ -111,6 +176,94 @@ class DebloatState(unittest.TestCase):
         self.assertFalse({r["id"] for r in debloat.plan(inv)} & debloat.HARD_BLOCKED)
 
 
+class OwnerOnly(unittest.TestCase):
+    """q6ctl reads the owner's (user 0) packages, whether or not the TV has
+    profile users too."""
+
+    def test_package_lists_ask_for_user_0(self):
+        cmds = []
+        with mock.patch.object(adb, "shell_lines", lambda c, **k: cmds.append(c) or ["package:a"]):
+            self.assertEqual(adb.pm_list_packages("-d"), ["a"])
+        self.assertEqual(cmds, ["pm list packages -d --user 0"])
+
+    def test_version_only_when_installed_for_user_0(self):
+        dumpsys = ("    versionName=2.0\n    User 0: ceDataInode=0 installed={0} hidden=false\n"
+                   "    User 10: ceDataInode=5 installed=true hidden=false\n")
+        with mock.patch.object(adb, "shell", lambda c, **k: result(dumpsys.format("true"))):
+            self.assertEqual(adb.package_version_name("x"), "2.0")
+        with mock.patch.object(adb, "shell", lambda c, **k: result(dumpsys.format("false"))):
+            self.assertIsNone(adb.package_version_name("x"))
+
+    def test_other_users(self):
+        users = ["Users:", "\tUserInfo{0:Owner:4c13} running", "\tUserInfo{10:new_user:1010}"]
+        with mock.patch.object(adb, "shell_lines", lambda c, **k: users):
+            self.assertEqual(adb.other_users(), [{"id": 10, "name": "new_user"}])
+
+
+class MissingAdb(unittest.TestCase):
+    def setUp(self):
+        adb._adb_path = None
+        self.addCleanup(setattr, adb, "_adb_path", None)
+
+    def test_without_terminal_names_yes(self):
+        with mock.patch.object(adb.shutil, "which", lambda n: None), \
+                mock.patch.object(adb, "_own_adb", lambda: Path("/nonexistent/adb")), \
+                mock.patch.object(ui, "interactive", lambda: False), \
+                mock.patch.object(ui.opts, "yes", False):
+            with self.assertRaises(ui.UsageError) as cm:
+                adb._adb_binary()
+        self.assertIn("--yes", str(cm.exception))
+
+    def test_uses_its_own_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            own = Path(d) / "adb"
+            own.write_text("")
+            with mock.patch.object(adb.shutil, "which", lambda n: None), \
+                    mock.patch.object(adb, "_own_adb", lambda: own):
+                self.assertEqual(adb._adb_binary(), str(own))
+
+
+class DebloatSuspend(unittest.TestCase):
+    DUMPSYS = ("== a.on\n    User 0: ceDataInode=1 installed=true hidden=false suspended=true enabled=0\n"
+               "== b.off\n    User 0: ceDataInode=2 installed=true hidden=false suspended=false enabled=0\n")
+
+    def test_reads_the_user_line_of_each_package(self):
+        cmds = []
+        with mock.patch.object(debloat.adb, "shell", lambda c, **k: cmds.append(c) or result(self.DUMPSYS)):
+            self.assertEqual(debloat.suspended({"b.off", "a.on", "bad;name"}), {"a.on"})
+        self.assertEqual(len(cmds), 1)
+        self.assertNotIn("bad;name", cmds[0])
+
+    def test_states(self):
+        inv = {"installed": {"a.on", "b.off"}, "disabled": set(), "suspended": {"a.on"},
+               "known": {"a.on", "b.off", "c.removed"}, "user": set()}
+        for pkg, expected in (("a.on", "done"), ("b.off", "pending"), ("c.removed", "done"), ("d.absent", "absent")):
+            with self.subTest(pkg):
+                self.assertEqual(debloat.entry_state({"id": pkg, "action": "suspend"}, inv), expected)
+
+    def test_apply_suspends_and_checks(self):
+        cmds = []
+        with mock.patch.object(debloat.adb, "shell", lambda c, **k: cmds.append(c) or result(
+                "Package b.off new suspended state: true")), \
+                mock.patch.object(debloat, "suspended", lambda pkgs: set()):
+            r = debloat.apply([{"id": "b.off", "action": "suspend", "state": "pending"}])
+        self.assertEqual(cmds, ["pm suspend --user 0 b.off"])
+        self.assertEqual(r[0]["status"], "failed")  # pm said yes, but it isn't suspended
+
+    def test_restore_unsuspends(self):
+        inv = {"installed": {"a.on"}, "disabled": set(), "suspended": {"a.on"}, "known": {"a.on"}, "user": set()}
+        with mock.patch.object(debloat, "load_catalog", lambda: [{"id": "a.on", "action": "suspend"}]):
+            rows = debloat.restorable(inv)
+        self.assertEqual([(r["id"], r["state"]) for r in rows], [("a.on", "suspended")])
+        cmds = []
+        with mock.patch.object(debloat.adb, "shell", lambda c, **k: cmds.append(c) or result("")), \
+                mock.patch.object(debloat.adb, "pm_list_packages", lambda f="": [] if f == "-d" else ["a.on"]), \
+                mock.patch.object(debloat, "suspended", lambda pkgs: set()):
+            r = debloat.restore(rows[0])
+        self.assertEqual(cmds, ["pm unsuspend --user 0 a.on", "pm enable --user 0 a.on"])
+        self.assertEqual(r["status"], "restored")
+
+
 class DebloatRestore(TempState):
     CATALOG = [{"id": "a.disabled", "action": "disable"}, {"id": "b.active", "action": "disable"},
                {"id": "c.removed", "action": "uninstall"}, {"id": "d.skipped", "action": "skip"},
@@ -128,21 +281,19 @@ class DebloatRestore(TempState):
         self.assertEqual([(r["id"], r["state"]) for r in rows],
                          [("a.disabled", "disabled"), ("c.removed", "removed"), ("d.skipped", "disabled")])
 
-    def test_removed_is_reinstalled_then_enabled_and_logged(self):
+    def test_removed_is_reinstalled_then_enabled(self):
         cmds = []
         with mock.patch.object(debloat.adb, "shell", lambda c, **k: cmds.append(c) or result("Success")), \
                 mock.patch.object(debloat.adb, "pm_list_packages", lambda f="": [] if f == "-d" else ["c.removed"]):
             r = debloat.restore({"id": "c.removed", "state": "removed"})
         self.assertEqual(r["status"], "restored")
         self.assertEqual(cmds, ["cmd package install-existing --user 0 c.removed", "pm enable --user 0 c.removed"])
-        self.assertEqual(changelog.read_module("debloat")[-1]["action"], "restore")
 
     def test_success_without_the_package_is_a_failure(self):
         with mock.patch.object(debloat.adb, "shell", lambda c, **k: result("Package installed for user")), \
                 mock.patch.object(debloat.adb, "pm_list_packages", lambda f="": []):
             r = debloat.restore({"id": "c.removed", "state": "removed"})
         self.assertEqual(r["status"], "failed")
-        self.assertEqual(changelog.read_module("debloat"), [])
 
 
 class ReviewFixes(TempState):
@@ -185,12 +336,21 @@ class ReviewFixes(TempState):
         self.assertEqual(r[0]["status"], "skipped-unsafe-name")
         pull.assert_not_called()
 
-    def test_corrupt_changelog_line_is_skipped(self):
-        changelog.append({"module": "optimize", "key": "k"})
-        with changelog.path().open("a", encoding="utf-8") as f:
-            f.write("{not json\n")
-        with mock.patch.object(ui, "warn"):
-            self.assertEqual(len(changelog.read_all()), 1)
+
+
+class TweaksReset(unittest.TestCase):
+    def test_reset_writes_stock_values_with_no_record(self):
+        cmds = []
+        with mock.patch.object(tweaks.adb, "get_setting", lambda ns, k: "0.5"), \
+                mock.patch.object(tweaks.adb, "shell", lambda c, **k: cmds.append(c) or result()):
+            r = tweaks.reset("window_animation_scale")
+        self.assertEqual(cmds, ["settings put global window_animation_scale 1.0"])
+        self.assertEqual((r["from"], r["to"]), ("0.5", "1.0"))
+
+    def test_unset_counts_as_stock(self):
+        self.assertTrue(tweaks.is_stock("animator_duration_scale", None))
+        self.assertTrue(tweaks.is_stock("screensaver_enabled", "1"))
+        self.assertFalse(tweaks.is_stock("screensaver_enabled", "0"))
 
 
 class ModelCheck(unittest.TestCase):
@@ -236,6 +396,56 @@ class Dedupe(unittest.TestCase):
             self.assertEqual(sorted(connect._dedupe(list(serials))), sorted(serials))
 
 
+class Discovery(unittest.TestCase):
+    MDNS_NAME = "adb-TEST-abc._adb-tls-connect._tcp"
+
+    def test_uses_a_tv_adb_connects_while_discovery_lags(self):
+        # As seen: `adb mdns services` listed nothing at first, then adb
+        # attached the TV on its own under its mDNS service name.
+        seen = iter([[], [self.MDNS_NAME]])
+        with mock.patch.object(connect, "mdns_tvs", lambda: []), \
+                mock.patch.object(connect.adb, "attached_serials", lambda: next(seen)), \
+                mock.patch.object(connect, "_use", lambda s: s), \
+                mock.patch.object(ui, "pause", lambda s: None), \
+                mock.patch.object(ui, "info"):
+            self.assertEqual(connect._connect_over_network(), self.MDNS_NAME)
+
+    def test_gives_up_after_the_wait(self):
+        clock = iter(range(0, 100, 3))
+        with mock.patch.object(ui, "interactive", lambda: False), \
+                mock.patch.object(connect, "mdns_tvs", lambda: []), \
+                mock.patch.object(connect.adb, "attached_serials", lambda: []), \
+                mock.patch.object(connect.time, "monotonic", lambda: next(clock)), \
+                mock.patch.object(ui, "pause", lambda s: None), \
+                mock.patch.object(ui, "info"):
+            with self.assertRaises(ui.Failure):
+                connect._connect_over_network()
+
+    def test_in_a_terminal_shows_the_setup_steps_and_waits(self):
+        clock = iter(range(0, 10000, 3))
+        said = []
+        tv = {"host": "192.0.2.5", "name": "tv", "connect_port": "40000"}
+        with mock.patch.object(ui, "interactive", lambda: True), \
+                mock.patch.object(connect, "mdns_tvs", lambda: [tv] if connect.SETUP_STEPS in said else []), \
+                mock.patch.object(connect.adb, "attached_serials", lambda: []), \
+                mock.patch.object(connect, "_adb_connect", lambda h, p: (True, "")), \
+                mock.patch.object(connect, "_use", lambda s: s), \
+                mock.patch.object(connect.time, "monotonic", lambda: next(clock)), \
+                mock.patch.object(ui, "pause", lambda s: None), \
+                mock.patch.object(ui, "info", said.append):
+            self.assertEqual(connect._connect_over_network(), "192.0.2.5:40000")
+            said.clear()
+            with self.assertRaises(ui.Failure):  # the menu's own read doesn't wait
+                connect._connect_over_network(guide=False)
+            self.assertNotIn(connect.SETUP_STEPS, said)
+
+    def test_address_for_display(self):
+        self.assertEqual(connect.address("192.168.88.5:42083"), "192.168.88.5")
+        route = "192.168.88.0/24 dev wlan0 proto kernel scope link src 192.168.88.5 \n"
+        with mock.patch.object(connect.adb, "shell", lambda c, **k: result(route)):
+            self.assertEqual(connect.address(self.MDNS_NAME), "192.168.88.5")
+
+
 class Confirm(unittest.TestCase):
     def setUp(self):
         ui.opts.yes = False
@@ -265,3 +475,4 @@ class Confirm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

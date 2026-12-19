@@ -1,6 +1,5 @@
 """Device-wide ad blocking through Android's Private DNS (DNS-over-TLS). No app
-needed. The previous values are logged before anything changes, so the
-changelog shows what to put back.
+needed.
 
 Two checks guard against a TV with no working DNS:
   - before: a TLS handshake with the hostname on port 853 from this PC
@@ -13,7 +12,7 @@ import socket
 import ssl
 import time
 
-from . import adb, changelog, paths, ui
+from . import adb, paths, ui
 
 PROBE_NAME = "connectivitycheck.gstatic.com"
 
@@ -38,7 +37,7 @@ def check_hostname(hostname):
 
     hostname = (hostname or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", hostname) or ".." in hostname:
-        raise ui.UsageError(f"{hostname!r} is not a valid hostname, expected something like 'dns.adguard.com'.")
+        raise ui.UsageError(f"{hostname!r} is not a valid hostname, expected something like 'dns.adguard-dns.com'.")
     return hostname
 
 
@@ -86,23 +85,17 @@ def enable(hostname):
     ui.debug(detail)
 
     prior_mode, prior_spec = current()
-    # Log BEFORE changing anything: if the second write fails, the changelog
-    # still has the values to restore.
-    logged = changelog.append({
-        "module": "dns_adblock",
-        "prior_mode": prior_mode,
-        "prior_specifier": prior_spec,
-        "new_hostname": hostname,
-    })
-    adb.shell("settings put global private_dns_mode hostname")
-    adb.shell(f"settings put global private_dns_specifier {hostname}")
+    try:
+        adb.shell("settings put global private_dns_mode hostname")
+        adb.shell(f"settings put global private_dns_specifier {hostname}")
+    except adb.AdbError:
+        # Half-written: hostname mode with the old specifier. Put both back.
+        _write(prior_mode, prior_spec)
+        raise
 
     ui.info("Checking the TV can still resolve names...")
     if not tv_resolves():
         _write(prior_mode, prior_spec)
-        changelog.append({"module": "dns_adblock", "action": "auto-revert", "reverts": logged["timestamp"],
-                          "failed_hostname": hostname, "restored_mode": prior_mode,
-                          "restored_specifier": prior_spec})
         raise ui.Failure(f"The TV couldn't resolve {PROBE_NAME} through {hostname}, "
                          "so the previous DNS setting was put back.")
     return {"mode": "hostname", "hostname": hostname, "prior_mode": prior_mode,
@@ -110,14 +103,8 @@ def enable(hostname):
 
 
 def disable():
-    """Back to Android's default (automatic). Logs the values it replaced."""
+    """Back to Android's default (automatic)."""
     prior_mode, prior_spec = current()
-    changelog.append({
-        "module": "dns_adblock",
-        "prior_mode": prior_mode,
-        "prior_specifier": prior_spec,
-        "new_hostname": None,
-    })
     _write(None, None)
     return {"mode": "default", "prior_mode": prior_mode, "prior_hostname": prior_spec}
 

@@ -1,17 +1,21 @@
-"""Small, reversible settings tweaks. Each change logs the value it replaced,
-so reset restores what was there, not an assumed default.
+"""Small, reversible settings tweaks. Reset writes the TV's stock values, so
+it needs no record of what was there before.
 
-Baseline seen on the TV before any change: the three animation scales at 1.0
-(animator_duration_scale unset) and screensaver_enabled = 1.
+Stock values, seen on the TV before any change: window and transition
+animation scales 1.0, animator_duration_scale unset (Android then uses 1.0),
+screensaver_enabled 1.
 """
 
-from . import adb, changelog, ui
+from . import adb, ui
 
 TWEAKS = {
-    "window_animation_scale": {"namespace": "global", "label": "Window animation scale", "value": "0.5"},
-    "transition_animation_scale": {"namespace": "global", "label": "Transition animation scale", "value": "0.5"},
-    "animator_duration_scale": {"namespace": "global", "label": "Animator duration scale", "value": "0.5"},
-    "screensaver_enabled": {"namespace": "secure", "label": "Screensaver off", "value": "0"},
+    "window_animation_scale": {"namespace": "global", "label": "Window animation scale",
+                               "value": "0.5", "stock": "1.0"},
+    "transition_animation_scale": {"namespace": "global", "label": "Transition animation scale",
+                                   "value": "0.5", "stock": "1.0"},
+    "animator_duration_scale": {"namespace": "global", "label": "Animator duration scale",
+                                "value": "0.5", "stock": "1.0"},
+    "screensaver_enabled": {"namespace": "secure", "label": "Screensaver off", "value": "0", "stock": "1"},
 }
 
 
@@ -26,35 +30,20 @@ def status():
     return {key: adb.get_setting(spec["namespace"], key) for key, spec in TWEAKS.items()}
 
 
+def is_stock(key, value):
+    """Unset counts as stock: Android then uses its default, which is the stock value."""
+    return value is None or value == TWEAKS[key]["stock"]
+
+
 def apply(key):
     spec = TWEAKS[key]
     prior = adb.get_setting(spec["namespace"], key)
     adb.shell(f"settings put {spec['namespace']} {key} {spec['value']}")
-    changelog.append({"module": "optimize", "key": key, "prior_value": prior, "new_value": spec["value"]})
     return {"key": key, "from": prior, "to": spec["value"]}
 
 
-def write(key, value):
-    spec = TWEAKS[key]
-    if value is None:
-        adb.shell(f"settings delete {spec['namespace']} {key}", check=False)
-    else:
-        adb.shell(f"settings put {spec['namespace']} {key} {value}")
-
-
-def first_prior(key):
-    """The value before q6ctl first changed this key, or (False, None) if it
-    never did."""
-    entries = [e for e in changelog.read_module("optimize") if e.get("key") == key]
-    return (True, entries[0]["prior_value"]) if entries else (False, None)
-
-
 def reset(key):
-    found, prior = first_prior(key)
-    if not found:
-        return {"key": key, "status": "never-changed"}
-    current = adb.get_setting(TWEAKS[key]["namespace"], key)
-    write(key, prior)
-    changelog.append({"module": "optimize", "key": key, "prior_value": current, "new_value": prior})
-    return {"key": key, "status": "reset", "from": current, "to": prior}
-
+    spec = TWEAKS[key]
+    current = adb.get_setting(spec["namespace"], key)
+    adb.shell(f"settings put {spec['namespace']} {key} {spec['stock']}")
+    return {"key": key, "from": current, "to": spec["stock"]}

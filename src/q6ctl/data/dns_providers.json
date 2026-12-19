@@ -4,11 +4,11 @@
   "providers": {
     "adguard": {
       "label": "AdGuard DNS (ads/trackers, no account needed)",
-      "hostname": "dns.adguard.com"
+      "hostname": "dns.adguard-dns.com"
     },
     "adguard-family": {
       "label": "AdGuard Family (adds adult-content filtering)",
-      "hostname": "dns-family.adguard.com"
+      "hostname": "family.adguard-dns.com"
     },
     "custom": {
       "label": "Custom hostname (for example your own NextDNS ID)",

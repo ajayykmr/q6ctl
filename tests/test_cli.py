@@ -15,7 +15,7 @@ from q6ctl import cli, ui
 
 def q6(*args, stdin=subprocess.DEVNULL, env=None):
     tmp = tempfile.mkdtemp()
-    full_env = {**os.environ, "Q6CTL_STATE_DIR": tmp, "Q6CTL_CONFIG_DIR": tmp, "Q6CTL_DATA_DIR": tmp,
+    full_env = {**os.environ, "Q6CTL_CONFIG_DIR": tmp, "Q6CTL_DATA_DIR": tmp,
                 "PATH": os.environ.get("PATH", ""), **(env or {})}
     return subprocess.run([sys.executable, "-m", "q6ctl", *args], capture_output=True, text=True,
                           stdin=stdin, env=full_env, timeout=60)
@@ -42,6 +42,15 @@ class Contract(unittest.TestCase):
         r = q6("--", "--help")
         self.assertEqual(r.returncode, 2)
         self.assertIn("invalid choice", r.stderr)
+
+    def test_double_dash_before_a_command_name(self):
+        cli.build_parser()
+        sep = cli._command_separator
+        self.assertEqual(sep(["--", "status"]), ["status"])
+        self.assertEqual(sep(["--yes", "--", "tweaks", "--", "reset", "--", "x"]),
+                         ["--yes", "tweaks", "reset", "--", "x"])
+        self.assertEqual(sep(["--device", "--", "status"]), ["--device", "--", "status"])
+        self.assertEqual(sep(["--", "--json", "status"]), ["--", "--json", "status"])
 
     def test_no_args_without_terminal(self):
         r = q6()
@@ -99,6 +108,35 @@ class DebloatRestoreCommand(unittest.TestCase):
         self.assertEqual(self.run_cmd(["debloat", "restore", "c.removed", "--yes"])[0], 0)
 
 
+class LauncherSetInstallsProjectivy(unittest.TestCase):
+    def tearDown(self):
+        cli._set_options(cli.build_parser().parse_args([]))
+
+    def test_installs_projectivy_first(self):
+        states = iter([{"projectivy_installed": False, "home": "Google TV"},
+                       {"projectivy_installed": True, "home": "Projectivy"}])
+        installed = []
+        args = cli.build_parser().parse_args(["launcher", "set", "--yes"])
+        cli._set_options(args)
+        with mock.patch.object(cli, "_device", lambda a: None), \
+                mock.patch.object(cli.launcher, "model_warning", lambda: None), \
+                mock.patch.object(cli.launcher, "state", lambda: next(states)), \
+                mock.patch.object(cli.apps, "install_app", lambda e: installed.append(e["name"]) or
+                                  {"status": "installed", "latest": "v1"}), \
+                mock.patch("sys.stdin.isatty", lambda: False):
+            self.assertEqual(cli.run(args), 0)
+        self.assertEqual(installed, ["Projectivy Launcher"])
+
+    def test_needs_yes_without_terminal(self):
+        args = cli.build_parser().parse_args(["launcher", "set"])
+        cli._set_options(args)
+        with mock.patch.object(cli, "_device", lambda a: None), \
+                mock.patch.object(cli.launcher, "model_warning", lambda: None), \
+                mock.patch.object(cli.launcher, "state", lambda: {"projectivy_installed": False, "home": "x"}), \
+                mock.patch.object(ui, "interactive", lambda: False):
+            self.assertEqual(cli.run(args), 2)
+
+
 class ReviewFixes(unittest.TestCase):
     def setUp(self):
         self.parser = cli.build_parser()
@@ -137,7 +175,8 @@ class ReviewFixes(unittest.TestCase):
                 mock.patch("sys.stdin") as stdin, \
                 mock.patch.object(cli.connect, "pair", lambda host, code: seen.update(code=code)), \
                 mock.patch.object(cli.connect, "device_info",
-                                  lambda: {"model": "m", "codename": "G08", "android": "14", "serial": "s"}), \
+                                  lambda: {"model": "m", "codename": "G08", "android": "14", "serial": "s",
+                                          "address": "10.0.0.9"}), \
                 mock.patch("sys.stdout", io.StringIO()):
             stdin.isatty.return_value = False
             self.assertEqual(cli.run(args), 0)

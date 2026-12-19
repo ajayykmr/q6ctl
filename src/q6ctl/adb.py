@@ -2,12 +2,18 @@
 device targeting and error handling stay in one place. connect.ensure() picks
 the device and calls use()."""
 
+import os
 import re
 import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
 
-from . import ui
+from . import paths, ui
 
 _serial = None
 
@@ -16,14 +22,53 @@ class AdbError(ui.Failure):
     pass
 
 
+PLATFORM_TOOLS_URL = "https://dl.google.com/android/repository/platform-tools-latest-{}.zip"
+_adb_path = None
+
+
+def _own_adb():
+    """adb from the platform-tools q6ctl downloaded itself, in its data folder."""
+    return paths.data_dir() / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
+
+
 def _adb_binary():
-    path = shutil.which("adb")
-    if not path:
-        raise AdbError(
-            "adb was not found on PATH. Install Android platform-tools "
-            "(https://developer.android.com/tools/releases/platform-tools) and try again."
-        )
-    return path
+    """adb on PATH, else q6ctl's own copy, else download Google's platform-tools
+    after asking (or with --yes)."""
+    global _adb_path
+    if _adb_path is None:
+        own = _own_adb()
+        _adb_path = shutil.which("adb") or (str(own) if own.is_file() else None) or _get_platform_tools()
+    return _adb_path
+
+
+def _get_platform_tools():
+    folder = paths.data_dir()
+    system = {"darwin": "darwin", "win32": "windows"}.get(sys.platform, "linux")
+    url = PLATFORM_TOOLS_URL.format(system)
+    if not ui.opts.yes and not ui.interactive():
+        raise ui.UsageError(f"adb isn't installed. Pass --yes to let q6ctl download Google's Android "
+                            f"platform-tools into {folder}, or install them and put adb on PATH.")
+    if ui.opts.dry_run:
+        raise ui.Failure(f"adb isn't installed; without --dry-run q6ctl offers to download it from {url}.")
+    ui.info("q6ctl talks to the TV with adb, from Google's Android platform-tools, which aren't installed.")
+    ui.confirm(f"Download platform-tools (about 10-17 MB) from {url} into {folder}?")
+    folder.mkdir(parents=True, exist_ok=True)
+    ui.info("Downloading Android platform-tools...")
+    with tempfile.TemporaryDirectory(prefix="q6ctl-", dir=folder) as tmp:
+        archive = Path(tmp) / "platform-tools.zip"
+        with urllib.request.urlopen(url, timeout=120) as resp, open(archive, "wb") as f:
+            shutil.copyfileobj(resp, f)
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(tmp)
+        if (folder / "platform-tools").exists():
+            shutil.rmtree(folder / "platform-tools")
+        (Path(tmp) / "platform-tools").replace(folder / "platform-tools")
+    own = _own_adb()
+    if not own.is_file():
+        raise ui.Failure(f"The platform-tools download had no {own.name}.")
+    own.chmod(0o755)  # zip files don't keep the executable bit
+    ui.info(f"Installed adb at {own}.")
+    return str(own)
 
 
 def use(serial):
@@ -93,8 +138,8 @@ def output(result):
     return " ".join(p for p in (result.stdout.strip(), result.stderr.strip()) if p)
 
 
-def pull(remote, local, timeout=120):
-    return run(["-s", serial(), "pull", remote, str(local)], timeout=timeout)
+def pull(remote, local, check=True, timeout=120):
+    return run(["-s", serial(), "pull", remote, str(local)], check=check, timeout=timeout)
 
 
 def push(local, remote, check=True, timeout=120):
@@ -112,20 +157,39 @@ def get_prop(prop):
 
 
 def pm_list_packages(flag=None):
-    cmd = "pm list packages" + (f" {flag}" if flag else "")
+    """Packages of user 0, the TV's owner, whom q6ctl sets up. A Google TV can
+    also have profile users, and without --user pm merges every user's
+    packages, so an app removed for the owner would still be listed."""
+    cmd = "pm list packages" + (f" {flag}" if flag else "") + " --user 0"
     lines = shell_lines(cmd)
     return sorted(l.split(":", 1)[1].strip() for l in lines if l.startswith("package:"))
 
 
 def package_version_name(package):
+    """The installed version for user 0, or None. dumpsys lists a package
+    installed for any user, so its `User 0:` line decides. For an updated system
+    app the update's lines come first."""
     result = shell(f"dumpsys package {package}", check=False)
     if result.returncode != 0:
         return None
+    version = None
     for line in result.stdout.splitlines():
         line = line.strip()
-        if line.startswith("versionName="):
-            return line.split("=", 1)[1].strip()
+        if line.startswith("versionName=") and version is None:
+            version = line.split("=", 1)[1].strip()
+        elif line.startswith("User 0:"):
+            return version if " installed=true" in line else None
     return None
+
+
+def other_users():
+    """Users besides the owner (user 0), as [{"id", "name"}]."""
+    users = []
+    for line in shell_lines("pm list users", check=False):
+        m = re.search(r"UserInfo\{(\d+):([^:}]*)", line)
+        if m and m.group(1) != "0":
+            users.append({"id": int(m.group(1)), "name": m.group(2)})
+    return users
 
 
 def get_setting(namespace, key):

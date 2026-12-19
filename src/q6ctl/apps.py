@@ -1,8 +1,15 @@
-"""Apps: install and update from GitHub releases, sideload local APKs, and
-uninstall user-installed apps.
+"""Apps: the list of apps to have on the TV (data/apps.json), installed from
+GitHub releases or the Play Store; sideloading local APKs; and uninstalling
+user-installed apps.
 
-Install and update never uninstall: always `adb install -r -d`, which keeps the
-app's data. An app already at the latest release is skipped.
+An entry with `repo` is installed from that repo's latest GitHub release,
+downloaded each time and deleted after installing. Install and update never
+uninstall: always `adb install -r -d`, which keeps the app's data. An app
+already at the latest release is skipped.
+
+An entry without `repo` is a Play Store app. adb can't install from the Play
+Store, so q6ctl opens the app's Play Store page on the TV, where Install is one
+press of the remote, and the Play Store keeps it updated.
 
 Picking the release file:
   1. asset_prefer, a substring hint from the catalog entry, NARROWS the
@@ -13,14 +20,17 @@ Picking the release file:
   4. otherwise ambiguous: the caller asks, or takes --asset
 """
 
+import html
 import json
 import os
 import re
+import shlex
 import tempfile
 import urllib.request
+from importlib import resources
 from pathlib import Path
 
-from . import adb, changelog, debloat, paths, ui
+from . import adb, debloat, ui
 
 # "arm" is a substring of "arm64", and "x86" of "x86_64". A 32-bit TV taking a
 # plain substring match grabbed an arm64 build for real once and failed with
@@ -39,15 +49,56 @@ ARCH_FAMILIES = {
 }
 
 
-# --- catalog -----------------------------------------------------------------
+# How long, in a terminal, to wait for Install to be selected in the Play Store.
+PLAY_WAIT = 300
+PLAY_STORE = "com.android.vending"
+
+
+# --- the app list ------------------------------------------------------------
+
+def catalog_path():
+    """data/apps.json. q6ctl runs from its repository (an editable install),
+    so this is the file in the repository."""
+    return Path(str(resources.files("q6ctl.data").joinpath("apps.json")))
+
+
+def _read_catalog():
+    try:
+        return json.loads(catalog_path().read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ui.Failure(f"{catalog_path()} is not valid JSON: {e}") from e
+
+
+def _write_catalog(data):
+    catalog_path().write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
 
 def load_catalog():
-    """Bundled apps, plus apps.json in the config folder (same name replaces)."""
-    apps = {a["name"]: a for a in paths.bundled_json("apps.json")["apps"]}
-    user = paths.user_json("apps.json")
-    for a in (user or {}).get("apps", []):
-        apps[a["name"]] = a
-    return list(apps.values())
+    return _read_catalog()["apps"]
+
+
+def source(entry):
+    return "github" if entry.get("repo") else "play"
+
+
+def source_label(entry):
+    return entry["repo"] if entry.get("repo") else "Play Store"
+
+
+def add_to_catalog(entries):
+    data = _read_catalog()
+    data["apps"].extend(entries)
+    _write_catalog(data)
+
+
+def remove_from_catalog(package):
+    """Drop the entries for `package`. Returns their names."""
+    data = _read_catalog()
+    gone = [a["name"] for a in data["apps"] if a.get("package") == package]
+    if gone:
+        data["apps"] = [a for a in data["apps"] if a.get("package") != package]
+        _write_catalog(data)
+    return gone
 
 
 def find(name):
@@ -68,6 +119,23 @@ def _request(url, accept="application/vnd.github+json"):
     if token and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {token}"
     return urllib.request.Request(url, headers=headers)
+
+
+def play_title(package):
+    """The app's name from its Play Store page, or None (not on the Play Store,
+    or no network)."""
+    url = f"https://play.google.com/store/apps/details?id={package}&hl=en"
+    try:
+        with urllib.request.urlopen(_request(url, accept="text/html"), timeout=15) as resp:
+            page = resp.read(4_000_000).decode("utf-8", "replace")
+    except OSError:
+        return None
+    match = re.search(r"<title[^>]*>(.*?)</title>", page, re.S)
+    if not match:
+        return None
+    title = html.unescape(match.group(1)).strip()
+    title = re.sub(r"\s*-\s*Apps on Google Play$", "", title)
+    return title or None
 
 
 def latest_release(repo):
@@ -158,9 +226,37 @@ def is_up_to_date(installed, tag):
     return bool(_norm(installed)) and _norm(installed) == _norm(tag)
 
 
+def install_from_play(entry, dry_run=False):
+    """Open the app's Play Store page on the TV. In a terminal, wait for Install
+    to be selected there; otherwise report that the page is open."""
+    package = entry["package"]
+    installed = adb.package_version_name(package)
+    base = {"name": entry["name"], "package": package, "installed": installed, "source": "play"}
+    if installed:
+        return {**base, "status": "already-installed", "detail": "the Play Store keeps it updated"}
+    if dry_run:
+        return {**base, "status": "would-open-play-store"}
+    result = adb.shell("am start -a android.intent.action.VIEW -d "
+                       + shlex.quote(f"market://details?id={package}"), check=False)
+    if result.returncode != 0 or "Error" in result.stdout + result.stderr:
+        return {**base, "status": "failed", "detail": adb.output(result)}
+    if not ui.interactive():
+        return {**base, "status": "play-store-opened", "detail": "select Install on the TV"}
+    ui.info(f"The Play Store is open on the TV at {entry['name']}. Select Install with the remote.\n"
+            f"Waiting up to {PLAY_WAIT // 60} minutes for it to finish...")
+    for _ in range(PLAY_WAIT // 3):
+        ui.pause(3)
+        version = adb.package_version_name(package)
+        if version:
+            return {**base, "status": "installed", "latest": version}
+    return {**base, "status": "failed", "detail": f"not installed after {PLAY_WAIT // 60} minutes"}
+
+
 def install_app(entry, force=False, asset_name=None, dry_run=False):
-    """Install or update one catalog app. Returns a result dict; raises only for
-    real failures (network, adb)."""
+    """Install or update one app from the list. Returns a result dict; raises
+    only for real failures (network, adb)."""
+    if source(entry) == "play":
+        return install_from_play(entry, dry_run=dry_run)
     package = entry.get("package")
     release = latest_release(entry["repo"])
     tag = release.get("tag_name", "")
@@ -201,24 +297,49 @@ def install_app(entry, force=False, asset_name=None, dry_run=False):
     if entry.get("set_home_activity"):
         adb.shell(f"cmd package set-home-activity --user 0 {entry['set_home_activity']}", check=False)
         out["preferred_home"] = bool(package and adb.is_preferred_home_activity(package))
-    changelog.append({
-        "module": "github_apps",
-        "repo": entry["repo"],
-        "package": package,
-        "tag": tag,
-        "asset": asset["name"],
-    })
     return out
 
 
 def catalog_status():
-    """Catalog apps with their installed version (no network)."""
+    """Listed apps with their installed version (no network)."""
     return [{
         "name": a["name"],
         "package": a.get("package"),
-        "repo": a["repo"],
+        "source": source(a),
+        "repo": a.get("repo"),
         "installed": adb.package_version_name(a["package"]) if a.get("package") else None,
     } for a in load_catalog()]
+
+
+def installers():
+    """{package: installer} for user-installed apps; installer is None for an
+    APK installed by hand (adb, Downloader, a file manager)."""
+    out = {}
+    for line in adb.shell_lines("pm list packages -i -3 --user 0"):
+        match = re.match(r"package:(\S+)\s+installer=(\S+)", line.strip())
+        if match:
+            out[match.group(1)] = None if match.group(2) == "null" else match.group(2)
+    return out
+
+
+def unlisted_apps():
+    """User-installed apps that aren't in the app list."""
+    listed = {a.get("package") for a in load_catalog()}
+    return [p for p in removable_apps() if p not in listed]
+
+
+def new_entry(package, installer=None, repo=None, name=None):
+    """A list entry for `package`: from GitHub when `repo` is given, from the
+    Play Store when the Play Store installed it. None when neither (an APK
+    installed by hand, with no repo given)."""
+    if repo:
+        release = latest_release(repo)
+        if not apk_assets(release.get("assets", [])):
+            raise ui.UsageError(f"{repo}'s latest release ({release.get('tag_name')}) has no .apk file.")
+        return {"name": name or repo.split("/")[-1], "repo": repo, "package": package}
+    if installer != PLAY_STORE:
+        return None
+    return {"name": name or play_title(package) or package, "package": package}
 
 
 # --- sideload ----------------------------------------------------------------
@@ -238,8 +359,6 @@ def sideload(apk_paths):
         ok = result.returncode == 0 and "Success" in result.stdout
         results.append({"file": str(apk), "status": "installed" if ok else "failed",
                         "detail": adb.output(result)})
-        if ok:
-            changelog.append({"module": "sideload", "file": apk.name})
     return results
 
 
@@ -283,12 +402,5 @@ def uninstall(package):
     result = adb.shell(f"pm uninstall {package}", check=False)
     still_there = package in user_apps()
     ok = result.returncode == 0 and "Failure" not in result.stdout and not still_there
-    if ok:
-        changelog.append({
-            "module": "user_app_uninstall",
-            "package": package,
-            "action": "uninstall",
-            "note": "third-party app: not restorable, no /system copy",
-        })
     return {"package": package, "status": "uninstalled" if ok else "failed",
             "detail": adb.output(result)}

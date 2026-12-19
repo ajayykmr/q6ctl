@@ -1,14 +1,13 @@
 """Make Projectivy Launcher the real Home app by disabling both stock Home
-packages. See docs/decisions/0001-replace-home-by-disabling-stock-launcher.md
-for what else was tried and why it failed, and docs/recovery.md for getting the
-stock launcher back by hand.
+packages. troubleshooting.md explains why, lists what else was tried and why it
+failed, and has the steps to get the stock launcher back by hand.
 
 Order is safety-critical in both directions: setupwraith goes down first and
 comes back last. Leaving setupwraith enabled while launcherx is disabled makes
 its broken RecoveryActivity the top Home candidate, which boot-loops this TV.
 """
 
-from . import adb, changelog, ui
+from . import adb, ui
 
 PACKAGE = "com.spocky.projengmenu"
 HOME_ACTIVITY = f"{PACKAGE}/{PACKAGE}.ui.home.MainActivity"
@@ -37,7 +36,7 @@ def model_warning():
     return (f"Warning: this TV reports codename {codename!r}, not {SUPPORTED_CODENAME!r} (TCL Q6C), "
             "the only model q6ctl was tested on. Disabling the stock launcher boot-looped the Q6C "
             "when done in the wrong order, and other models may fail in ways q6ctl doesn't know "
-            "about. Go ahead only at your own risk; docs/recovery.md has the way back.")
+            "about. Go ahead only at your own risk; troubleshooting.md in q6ctl's repository has the way back.")
 
 
 def state():
@@ -79,8 +78,9 @@ def disable_stock_launcher(force=False):
     Refuses unless Projectivy is already the preferred Home app; pass force=True
     only to deliberately override. Rolls back if the second step fails.
 
-    Costs: the Quick Settings panel and the remote's cog button stop working, and
-    remote-firmware updates need launcherx re-enabled."""
+    Costs: the remote's cog button and Google TV's Quick Settings panel stop
+    working (both open launcherx's panel; the ≡ button's TCL panel still works),
+    and notifications can't be opened, TV update notices included."""
     if not force and not adb.is_preferred_home_activity(PACKAGE):
         raise HomeNotReadyError(
             f"{PACKAGE} is not confirmed as the preferred Home app, so the stock "
@@ -105,11 +105,6 @@ def disable_stock_launcher(force=False):
             }
         disabled.append(package)
 
-    changelog.append({
-        "module": "projectivy_fixes",
-        "action": "disable_stock_launcher",
-        "packages": _DISABLE_ORDER,
-    })
     return {"status": "disabled", "detail": details, "revert_command": REVERT_COMMAND}
 
 
@@ -138,11 +133,4 @@ def _enable(packages):
 def enable_stock_launcher():
     """Revert disable_stock_launcher(). Safe to call when nothing was disabled
     (`pm enable` on an enabled package is a no-op)."""
-    result = _enable(_ENABLE_ORDER)
-    if result["status"] == "enabled":
-        changelog.append({
-            "module": "projectivy_fixes",
-            "action": "enable_stock_launcher",
-            "packages": _ENABLE_ORDER,
-        })
-    return result
+    return _enable(_ENABLE_ORDER)

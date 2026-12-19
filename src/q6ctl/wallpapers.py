@@ -3,19 +3,21 @@
 Keep files in the wallpapers folder on this PC, push them to DEVICE_DIR,
 and point Projectivy at that folder once (Settings > Wallpaper > Provider >
 Custom folder). After that, adding or removing a wallpaper is a push or a
-remove.
+remove. Pull copies the TV's wallpapers back into the folder.
 
 Pushing is idempotent: a file already on the TV at the same size is skipped.
-verify=True compares md5 instead, which catches an interrupted push.
+verify=True compares md5 instead, which catches an interrupted push. Pulling
+skips a file already here at the same size, and never replaces a different
+local file of the same name unless forced.
 """
 
 import hashlib
 import shlex
 from pathlib import Path
 
-from . import adb, changelog, ui
+from . import adb, ui
 
-DEVICE_DIR = "/sdcard/Movies/ProjectivyWallpapers"
+DEVICE_DIR = "/sdcard/_ProjectivyWallpapers"
 
 MEDIA_EXTENSIONS = {
     ".mp4", ".mkv", ".webm", ".m4v", ".mov",
@@ -138,10 +140,70 @@ def push(files, force=False, verify=False):
         elif verify and _device_md5(path.name) != _local_md5(path):
             entry["status"] = "corrupt"
             entry["detail"] = "md5 mismatch after push"
-        if entry["status"] == "pushed":
-            changelog.append({"module": "wallpapers", "action": "push", "name": path.name,
-                              "device_dir": DEVICE_DIR})
         results.append(entry)
+    return results
+
+
+def plan_pull(names, directory, force=False, on_device=None):
+    """[(name, action, size on the TV)]. action: pull; already-here (same size
+    here); differs (a different local file has that name: pulled only with
+    force); not-on-tv; unsafe-name (can't be a file name on this PC)."""
+    directory = Path(directory)
+    if on_device is None:
+        on_device = device_files()
+    planned = []
+    for name in names:
+        size = on_device.get(name)
+        local = directory / name
+        try:
+            check_name(name)
+            unsafe = ":" in name  # a drive or stream separator on Windows
+        except ui.UsageError:
+            unsafe = True
+        if unsafe:
+            action = "unsafe-name"
+        elif size is None:
+            action = "not-on-tv"
+        elif force or not local.exists():
+            action = "pull"
+        elif local.stat().st_size == size:
+            action = "already-here"
+        else:
+            action = "differs"
+        planned.append((name, action, size))
+    return planned
+
+
+_PULL_DETAIL = {
+    "differs": "a different file with this name is here; --force replaces it",
+    "not-on-tv": f"not in {DEVICE_DIR}",
+    "unsafe-name": "not a usable file name on this PC",
+}
+
+
+def pull(planned, directory):
+    """Copy wallpapers from the TV, as planned by plan_pull. Each file lands
+    under a temporary name first, so an interrupted pull never leaves a
+    truncated wallpaper. A failure on one never stops the rest."""
+    directory = Path(directory)
+    results = []
+    for name, action, size in planned:
+        if action != "pull":
+            results.append({"name": name, "status": action, "size": size,
+                            "detail": _PULL_DETAIL.get(action, "")})
+            continue
+        directory.mkdir(parents=True, exist_ok=True)
+        part = directory / f".{name}.part"
+        ui.info(f"Pulling {name} ({size / 1e6:.0f} MB)...")
+        result = adb.pull(f"{DEVICE_DIR}/{name}", part, check=False,
+                          timeout=max(120, int(size / 1e6) * 4))
+        if result.returncode == 0:
+            part.replace(directory / name)
+            results.append({"name": name, "status": "pulled", "size": size})
+        else:
+            part.unlink(missing_ok=True)
+            results.append({"name": name, "status": "failed", "size": size,
+                            "detail": adb.output(result)})
     return results
 
 
@@ -159,7 +221,4 @@ def remove(names):
         ok = result.returncode == 0 and name not in device_files()
         results.append({"name": name, "status": "removed" if ok else "failed",
                         "detail": adb.output(result)})
-        if ok:
-            changelog.append({"module": "wallpapers", "action": "remove", "name": name,
-                              "device_dir": DEVICE_DIR})
     return results
