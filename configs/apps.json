@@ -46,12 +46,20 @@
       "package": "org.jellyfin.androidtv"
     },
     {
-      "name": "VLC",
-      "package": "org.videolan.vlc"
-    },
-    {
       "name": "Ultimate File Manager",
       "package": "za.kilowatch.ultimatefilemanager"
+    },
+    {
+      "name": "Netflix",
+      "package": "com.netflix.ninja"
+    },
+    {
+      "name": "Prime Video",
+      "package": "com.amazon.amazonvideo.livingroom"
+    },
+    {
+      "name": "YouTube",
+      "package": "com.google.android.youtube.tv"
     }
   ]
 }
