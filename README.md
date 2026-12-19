@@ -28,7 +28,7 @@ Run `q6ctl` for a menu. Every menu entry is also a command, so scripts and AI ag
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which installs a suitable Python on its own
-- `adb`: if it isn't on your `PATH`, q6ctl offers to download Google's [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) into its data folder
+- `adb`: if it isn't on your `PATH`, q6ctl offers to download Google's [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) into its cache folder ([where](#configuration))
 - The TV and the PC on the same network
 - Linux, macOS or Windows
 
@@ -74,7 +74,7 @@ Same thing as a command:  q6ctl tweaks apply --yes
 
 ## Adding wallpapers
 
-Put videos (`.mp4`, `.mkv`, `.webm`, `.m4v`, `.mov`) or images (`.jpg`, `.jpeg`, `.png`, `.webp`) in the wallpapers folder ([where it is](#configuration)) and run `q6ctl wallpapers push`. The first push also says which Projectivy setting shows them. `q6ctl wallpapers pull` copies the TV's wallpapers back into the folder.
+Put videos (`.mp4`, `.mkv`, `.webm`, `.m4v`, `.mov`) or images (`.jpg`, `.jpeg`, `.png`, `.webp`) in `data/wallpapers` in your clone and run `q6ctl wallpapers push`. The first push also says which Projectivy setting shows them. `q6ctl wallpapers pull` copies the TV's wallpapers back into the folder.
 
 Sites with free video wallpaper downloads:
 
@@ -109,11 +109,14 @@ A flag wins over the environment variable, which wins over `config.json`. `GITHU
 
 Folders:
 
-| OS | Config, data |
-|---|---|
-| Linux | `~/.config/q6ctl`, `~/.local/share/q6ctl` |
-| macOS | `~/Library/Application Support/q6ctl` |
-| Windows | `%LOCALAPPDATA%\q6ctl` |
+- **Data folder:** `data/` in your clone, on every OS. It holds your files: `wallpapers/`, `apk/` (APKs for `apps sideload`) and `projectivy-backups/`. The folders come with the clone; git ignores what you put in them, so it's never committed, but deleting the clone deletes it, and so does `git clean -x`. A clone inside a synced folder (iCloud Desktop & Documents, OneDrive) uploads it too. `Q6CTL_DATA_DIR` moves the whole folder.
+- **Config and cache folders:** the OS's own. `config.json` goes in the config folder; adb, when q6ctl downloads it, goes in the cache folder.
+
+| OS | Config | Cache |
+|---|---|---|
+| Linux | `~/.config/q6ctl` | `~/.cache/q6ctl` |
+| macOS | `~/Library/Application Support/q6ctl` | `~/Library/Caches/q6ctl` |
+| Windows | `%LOCALAPPDATA%\q6ctl` | `%LOCALAPPDATA%\q6ctl\Cache` |
 
 ### Your app list
 

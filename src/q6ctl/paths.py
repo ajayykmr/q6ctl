@@ -1,4 +1,10 @@
-"""Where q6ctl keeps things, on every OS (via platformdirs).
+"""Where q6ctl keeps things, the same way on every OS.
+
+Your files (wallpapers, APKs to sideload, Projectivy backups) live in the data
+folder: `data/` in the clone q6ctl runs from, which git ignores. Outside a
+clone (a non-editable install) it is the OS data folder from platformdirs.
+Settings (`config.json`) stay in the OS config folder, and adb, when q6ctl
+downloads it, goes to the OS cache folder: both are found by platformdirs.
 
 Settings precedence: flag, then environment variable, then the user config file
 (`config.json` in the config folder), then the default.
@@ -22,9 +28,24 @@ def config_dir():
     return Path(os.environ.get("Q6CTL_CONFIG_DIR") or _dirs.user_config_path)
 
 
+def clone_dir():
+    """The clone q6ctl runs from (installed with `uv tool install -e .`), or
+    None when it runs from an installed copy."""
+    root = Path(__file__).resolve().parents[2]
+    return root if (root / "pyproject.toml").is_file() else None
+
+
 def data_dir():
-    """Pulled backups and the default wallpaper and APK folders."""
-    return Path(os.environ.get("Q6CTL_DATA_DIR") or _dirs.user_data_path)
+    """Your files: pulled backups and the default wallpaper and APK folders."""
+    if os.environ.get("Q6CTL_DATA_DIR"):
+        return Path(os.environ["Q6CTL_DATA_DIR"])
+    clone = clone_dir()
+    return clone / "data" if clone else _dirs.user_data_path
+
+
+def cache_dir():
+    """Downloads q6ctl can fetch again (adb's platform-tools)."""
+    return Path(os.environ.get("Q6CTL_CACHE_DIR") or _dirs.user_cache_path)
 
 
 def user_config():

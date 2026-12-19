@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from q6ctl import adb, apps, connect, debloat, dns, launcher, projectivy, tweaks, ui, wallpapers
+from q6ctl import adb, apps, connect, debloat, dns, launcher, paths, projectivy, tweaks, ui, wallpapers
 
 
 def result(stdout="", returncode=0, stderr=""):
@@ -487,3 +487,30 @@ class Confirm(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+class Folders(unittest.TestCase):
+    def setUp(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("Q6CTL_")}
+        patcher = mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_your_files_live_in_the_clone(self):
+        clone = Path(__file__).resolve().parents[1]
+        self.assertEqual(paths.clone_dir(), clone)
+        self.assertEqual(paths.data_dir(), clone / "data")
+        with mock.patch.object(paths, "user_config", lambda: {}):
+            self.assertEqual(paths.wallpapers_dir(), clone / "data" / "wallpapers")
+            self.assertEqual(paths.apk_dir(), clone / "data" / "apk")
+        self.assertEqual(projectivy.backups_dir(), clone / "data" / "projectivy-backups")
+
+    def test_outside_a_clone_the_os_data_folder(self):
+        with mock.patch.object(paths, "clone_dir", lambda: None):
+            self.assertEqual(paths.data_dir(), paths._dirs.user_data_path)
+
+    def test_environment_wins(self):
+        with mock.patch.dict(os.environ, {"Q6CTL_DATA_DIR": "/x"}):
+            self.assertEqual(paths.data_dir(), Path("/x"))
+
+    def test_downloaded_adb_goes_to_the_cache(self):
+        self.assertEqual(adb._own_adb().parent.parent, paths._dirs.user_cache_path)

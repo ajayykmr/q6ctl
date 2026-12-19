@@ -27,8 +27,8 @@ _adb_path = None
 
 
 def _own_adb():
-    """adb from the platform-tools q6ctl downloaded itself, in its data folder."""
-    return paths.data_dir() / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
+    """adb from the platform-tools q6ctl downloaded itself, in its cache folder."""
+    return paths.cache_dir() / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
 
 
 def _adb_binary():
@@ -42,7 +42,7 @@ def _adb_binary():
 
 
 def _get_platform_tools():
-    folder = paths.data_dir()
+    folder = paths.cache_dir()
     system = {"darwin": "darwin", "win32": "windows"}.get(sys.platform, "linux")
     url = PLATFORM_TOOLS_URL.format(system)
     if not ui.opts.yes and not ui.interactive():

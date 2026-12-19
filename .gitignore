@@ -11,3 +11,10 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# Your files: wallpapers, APKs, Projectivy backups (see README, Configuration).
+# The folders are tracked (by .gitkeep); what you put in them isn't.
+/data/*
+!/data/*/
+/data/*/*
+!/data/*/.gitkeep
