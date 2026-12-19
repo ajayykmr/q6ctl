@@ -10,7 +10,19 @@ Use this if the TV boot-loops, shows a blank or black Home screen, or Home stops
    q6ctl launcher restore --yes
    ```
 
-   If q6ctl isn't available, find the TV's address with `adb mdns services` (the `_adb-tls-connect` line), connect with `adb connect <TV-IP>:<PORT>`, then enable both packages in this order:
+   Without q6ctl, find the TV's address and port on the `_adb-tls-connect` line of:
+
+   ```
+   adb mdns services
+   ```
+
+   Connect to it:
+
+   ```
+   adb connect <TV-IP>:<PORT>
+   ```
+
+   Then enable both packages, in this order ([why](#why-the-order-matters)):
 
    ```
    adb shell pm enable --user 0 com.google.android.apps.tv.launcherx
@@ -20,8 +32,6 @@ Use this if the TV boot-loops, shows a blank or black Home screen, or Home stops
    adb shell pm enable --user 0 com.google.android.tungsten.setupwraith
    ```
 
-   The order matters: see [why](#why-the-order-matters) below.
-
 2. Check that Home works: `q6ctl status`, or press Home on the remote.
 
 If adb can't reach the TV and the screen is blank, Settings can't be opened from the remote either (the cog button needs the stock launcher). The last resort is TCL's hardware recovery, which erases all apps, sign-ins and every change q6ctl made: unplug the TV for about 30 seconds, hold the Power button on the TV, plug it back in while still holding it, wait for the Recovery Mode menu, and choose "Wipe Data/Factory Reset".
@@ -30,9 +40,9 @@ If adb can't reach the TV and the screen is blank, Settings can't be opened from
 
 The Home button has to open Projectivy and keep doing so after a cold boot (a power cut), not only after standby.
 
-Google TV registers four Home apps: its launcher (`com.google.android.apps.tv.launcherx`), an emergency recovery screen (`com.google.android.tungsten.setupwraith`), Projectivy, and Android's fallback in Settings. Making Projectivy the preferred Home app isn't enough: Google TV ignores the preference while its launcher is enabled. So `q6ctl launcher set`:
+Google TV registers four Home apps: its launcher (`com.google.android.apps.tv.launcherx`), an emergency recovery screen (`com.google.android.tungsten.setupwraith`), Projectivy, and Android's fallback in Settings. Making Projectivy the preferred Home app isn't enough, because Google TV ignores the preference while its launcher is enabled. So `q6ctl launcher set`:
 
-1. makes Projectivy the preferred Home app, and checks that the TV recorded it as the default for Home before changing anything else
+1. makes Projectivy the preferred Home app, and checks that the TV recorded it before changing anything else
 2. disables the recovery screen
 3. disables the launcher
 
@@ -40,17 +50,17 @@ Google TV registers four Home apps: its launcher (`com.google.android.apps.tv.la
 
 ### Why the order matters
 
-With only the launcher disabled, the recovery screen becomes the top Home app. It can't load, so the TV boot-loops: this happened during development, and recovery took a power cycle and re-enabling the launcher over adb. Disabling the recovery screen first and enabling it last means it's never the top Home app without a working launcher behind it.
+With only the launcher disabled, the recovery screen becomes the top Home app. It can't load, so the TV boot-loops. This happened during development, and recovery took a power cycle and re-enabling the launcher over adb. Disabling the recovery screen first and enabling it last means it's never the top Home app without a working launcher behind it.
 
 ### What you lose
 
 - The remote's Settings (cog) button and Google TV's Quick Settings panel stop working. The remote's ≡ button still opens TCL's quick settings (brightness, picture, sound), and Settings stays reachable from Projectivy's menu.
-- Notifications can't be opened, TV update notices included: check for updates in Settings.
+- Notifications can't be opened, TV update notices included, so check for updates in Settings.
 - Uninstalling Projectivy while the stock launcher is off would leave no Home app, so `q6ctl apps uninstall` refuses it until `q6ctl launcher restore`.
 
 ### Tried and rejected
 
 - **Projectivy's accessibility service** (and AT4K Launcher's): routes Home while it runs, but every cold boot switches it off, and turning it back on over adb is undone within a second by TCL's system app. Projectivy's version also flashed the stock launcher before switching.
-- **Letting Projectivy start itself at boot** (`appops set com.spocky.projengmenu AUTO_START allow` plus the battery-optimization allowlist): TCL's boot optimizer resets the permission at every boot. It only lets packages starting with `com.google`, `com.tcl` or `com.spotify` start in the first 60 seconds.
+- **Letting Projectivy start itself at boot** (`appops set com.spocky.projengmenu AUTO_START allow` plus the battery-optimization allowlist): TCL's boot optimizer resets the permission at every boot. In the first 60 seconds it only lets packages starting with `com.google`, `com.tcl` or `com.spotify` start.
 - **Adding Projectivy to that boot allowlist:** the policy can be read but not changed over adb without root.
 - **Quick Start (fast standby):** keeps state only through standby; a power cut is always a cold boot.
