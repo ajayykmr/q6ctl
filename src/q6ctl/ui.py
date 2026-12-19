@@ -93,16 +93,8 @@ def style(text, code, stream=None):
     return f"\033[{code}m{text}\033[0m" if _use_color(stream) else text
 
 
-def bold(text, stream=None):
-    return style(text, "1", stream)
-
-
 def red(text, stream=None):
     return style(text, "31", stream)
-
-
-def green(text, stream=None):
-    return style(text, "32", stream)
 
 
 def yellow(text, stream=None):
@@ -116,10 +108,6 @@ def dim(text, stream=None):
 def info(message):
     """Progress and notes: stderr, never stdout."""
     write(message)
-
-
-def warn(message):
-    write(yellow(f"warning: {message}", sys.stderr), "warn")
 
 
 def debug(message):

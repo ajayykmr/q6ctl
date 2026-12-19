@@ -737,7 +737,7 @@ def build_parser():
     p.add_argument("packages", nargs="*", metavar="PACKAGE")
     p.add_argument("--all", action="store_true", help="every disabled or removed catalogued app")
 
-    g = group(("apps",), "the app list (data/apps.json): install, update, add, sideload and uninstall apps")
+    g = group(("apps",), "the app list (configs/apps.json): install, update, add, sideload and uninstall apps")
     add(g, ("apps", "list"), "apps in the app list, and installed apps that aren't", cmd_apps_list)
     p = add(g, ("apps", "install"), "install apps from the list: GitHub apps directly, "
             "Play Store apps by opening their page on the TV", cmd_apps_install)
@@ -755,14 +755,14 @@ def build_parser():
     p = add(g, ("apps", "sideload"), "install local APK files", cmd_apps_sideload)
     p.add_argument("files", nargs="*", metavar="FILE", help="APK path, or a file name in the APK folder")
     p.add_argument("--all", action="store_true", help="every APK in the APK folder")
-    p.add_argument("--dir", help="APK folder (default: Q6CTL_APK_DIR, config, or the data folder)")
+    p.add_argument("--dir", help="APK folder (default: Q6CTL_APK_DIR, or the data folder)")
     p = add(g, ("apps", "uninstall"), "uninstall a user-installed app and drop it from the app list "
             "(not reversible)", cmd_apps_uninstall)
     p.add_argument("package", nargs="?", metavar="PACKAGE")
 
     g = group(("wallpapers",), "video and image wallpapers for Projectivy")
     p = add(g, ("wallpapers", "list"), "compare the wallpapers folder with the TV", cmd_wallpapers_list)
-    p.add_argument("--dir", help="wallpapers folder (default: Q6CTL_WALLPAPERS_DIR, config, or the data folder)")
+    p.add_argument("--dir", help="wallpapers folder (default: Q6CTL_WALLPAPERS_DIR, or the data folder)")
     p = add(g, ("wallpapers", "push"), "copy wallpapers to the TV (all, if no FILE)", cmd_wallpapers_push)
     p.add_argument("files", nargs="*", metavar="FILE")
     p.add_argument("--dir", help="wallpapers folder")

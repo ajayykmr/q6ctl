@@ -15,7 +15,7 @@ from q6ctl import cli, ui
 
 def q6(*args, stdin=subprocess.DEVNULL, env=None):
     tmp = tempfile.mkdtemp()
-    full_env = {**os.environ, "Q6CTL_CONFIG_DIR": tmp, "Q6CTL_DATA_DIR": tmp, "Q6CTL_CACHE_DIR": tmp,
+    full_env = {**os.environ, "Q6CTL_DATA_DIR": tmp, "Q6CTL_CACHE_DIR": tmp,
                 "PATH": os.environ.get("PATH", ""), **(env or {})}
     return subprocess.run([sys.executable, "-m", "q6ctl", *args], capture_output=True, text=True,
                           stdin=stdin, env=full_env, timeout=60)

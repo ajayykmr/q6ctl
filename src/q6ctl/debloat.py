@@ -1,4 +1,4 @@
-"""Debloat: compares the bundled catalog (data/packages.json) with what the TV
+"""Debloat: compares the bundled catalog (configs/packages.json) with what the TV
 reports right now, and changes only what is installed and not yet done.
 Restore reads the TV's state too, so it needs no record of what was changed.
 
@@ -32,7 +32,7 @@ HARD_BLOCKED = {
 
 
 def load_catalog():
-    return paths.bundled_json("packages.json")["packages"]
+    return paths.config_json("packages.json")["packages"]
 
 
 def categories():

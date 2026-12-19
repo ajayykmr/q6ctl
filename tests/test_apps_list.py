@@ -1,4 +1,4 @@
-"""The app list (data/apps.json): Play Store entries, `apps add`, and dropping
+"""The app list (configs/apps.json): Play Store entries, `apps add`, and dropping
 an uninstalled app from the list. No TV needed."""
 
 import io

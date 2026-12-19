@@ -18,7 +18,7 @@ PROBE_NAME = "connectivitycheck.gstatic.com"
 
 
 def providers():
-    return paths.bundled_json("dns_providers.json")
+    return paths.config_json("dns_providers.json")
 
 
 def default_hostname():

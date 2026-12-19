@@ -1,31 +1,26 @@
 """Where q6ctl keeps things, the same way on every OS.
 
-Your files (wallpapers, APKs to sideload, Projectivy backups) live in the data
-folder: `data/` in the clone q6ctl runs from, which git ignores. Outside a
+The lists you edit (apps, debloat, DNS providers) are in `configs/` in the
+clone, committed. Your files (wallpapers, APKs to sideload, Projectivy backups)
+live in the data folder: `data/` in the clone q6ctl runs from, which git ignores. Outside a
 clone (a non-editable install) it is the OS data folder from platformdirs.
-Settings (`config.json`) stay in the OS config folder, and adb, when q6ctl
-downloads it, goes to the OS cache folder: both are found by platformdirs.
+adb, when q6ctl downloads it, goes to the OS cache folder (from platformdirs).
 
-Settings precedence: flag, then environment variable, then the user config file
-(`config.json` in the config folder), then the default.
+A folder setting comes from its flag, then its environment variable, then the
+default:
 
-  config.json keys        environment variable       default
-  wallpapers_dir          Q6CTL_WALLPAPERS_DIR       <data folder>/wallpapers
-  apk_dir                 Q6CTL_APK_DIR              <data folder>/apk
+  environment variable       default
+  Q6CTL_WALLPAPERS_DIR       <data folder>/wallpapers
+  Q6CTL_APK_DIR              <data folder>/apk
 """
 
 import json
 import os
-from importlib import resources
 from pathlib import Path
 
 from platformdirs import PlatformDirs
 
 _dirs = PlatformDirs("q6ctl", appauthor=False)
-
-
-def config_dir():
-    return Path(os.environ.get("Q6CTL_CONFIG_DIR") or _dirs.user_config_path)
 
 
 def clone_dir():
@@ -48,37 +43,40 @@ def cache_dir():
     return Path(os.environ.get("Q6CTL_CACHE_DIR") or _dirs.user_cache_path)
 
 
-def user_config():
-    path = config_dir() / "config.json"
-    if not path.exists():
-        return {}
+def setting(env, default, flag=None):
+    if flag:
+        return Path(flag).expanduser()
+    if os.environ.get(env):
+        return Path(os.environ[env]).expanduser()
+    return default
+
+
+def wallpapers_dir(flag=None):
+    return setting("Q6CTL_WALLPAPERS_DIR", data_dir() / "wallpapers", flag)
+
+
+def apk_dir(flag=None):
+    return setting("Q6CTL_APK_DIR", data_dir() / "apk", flag)
+
+
+def configs_dir():
+    """`configs/` in the clone: the app list, the debloat list and the DNS
+    providers, which you can edit and commit."""
+    clone = clone_dir()
+    if not clone:
+        from .ui import Failure
+
+        raise Failure("q6ctl reads its lists from configs/ in its clone. Install it from a clone "
+                      "with `uv tool install -e .`.")
+    return clone / "configs"
+
+
+def config_json(name):
+    path = configs_dir() / name
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         from .ui import Failure
 
         raise Failure(f"{path} is not valid JSON: {e}") from e
-
-
-def setting(key, env, default, flag=None):
-    if flag:
-        return Path(flag).expanduser()
-    if os.environ.get(env):
-        return Path(os.environ[env]).expanduser()
-    value = user_config().get(key)
-    if value:
-        return Path(value).expanduser()
-    return default
-
-
-def wallpapers_dir(flag=None):
-    return setting("wallpapers_dir", "Q6CTL_WALLPAPERS_DIR", data_dir() / "wallpapers", flag)
-
-
-def apk_dir(flag=None):
-    return setting("apk_dir", "Q6CTL_APK_DIR", data_dir() / "apk", flag)
-
-
-def bundled_json(name):
-    return json.loads(resources.files("q6ctl.data").joinpath(name).read_text(encoding="utf-8"))
 

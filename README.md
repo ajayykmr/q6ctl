@@ -99,28 +99,32 @@ Q6CTL_PAIR_CODE=123456 q6ctl connect --pair
 
 ## Configuration
 
-| Setting | Flag | Environment variable | `config.json` key | Default |
-|---|---|---|---|---|
-| TV to use | `--device` | `Q6CTL_DEVICE` | | Found over mDNS |
-| Wallpapers folder | `--dir` | `Q6CTL_WALLPAPERS_DIR` | `wallpapers_dir` | `<data folder>/wallpapers` |
-| APK folder | `--dir` | `Q6CTL_APK_DIR` | `apk_dir` | `<data folder>/apk` |
+| Setting | Flag | Environment variable | Default |
+|---|---|---|---|
+| TV to use | `--device` | `Q6CTL_DEVICE` | Found over mDNS |
+| Wallpapers folder | `--dir` | `Q6CTL_WALLPAPERS_DIR` | `<data folder>/wallpapers` |
+| APK folder | `--dir` | `Q6CTL_APK_DIR` | `<data folder>/apk` |
 
-A flag wins over the environment variable, which wins over `config.json`. `GITHUB_TOKEN`, if set, is sent to the GitHub API to raise its rate limit for `apps install` and `apps update`. `NO_COLOR` or `--no-color` turns off colors.
+A flag wins over the environment variable. `GITHUB_TOKEN`, if set, is sent to the GitHub API to raise its rate limit for `apps install` and `apps update`. `NO_COLOR` or `--no-color` turns off colors.
 
 Folders:
 
 - **Data folder:** `data/` in your clone, on every OS. It holds your files: `wallpapers/`, `apk/` (APKs for `apps sideload`) and `projectivy-backups/`. The folders come with the clone; git ignores what you put in them, so it's never committed, but deleting the clone deletes it, and so does `git clean -x`. A clone inside a synced folder (iCloud Desktop & Documents, OneDrive) uploads it too. `Q6CTL_DATA_DIR` moves the whole folder.
-- **Config and cache folders:** the OS's own. `config.json` goes in the config folder; adb, when q6ctl downloads it, goes in the cache folder.
+- **Cache folder:** the OS's own. adb, when q6ctl downloads it, goes there: `~/.cache/q6ctl` on Linux, `~/Library/Caches/q6ctl` on macOS, `%LOCALAPPDATA%\q6ctl\Cache` on Windows.
 
-| OS | Config | Cache |
-|---|---|---|
-| Linux | `~/.config/q6ctl` | `~/.cache/q6ctl` |
-| macOS | `~/Library/Application Support/q6ctl` | `~/Library/Caches/q6ctl` |
-| Windows | `%LOCALAPPDATA%\q6ctl` | `%LOCALAPPDATA%\q6ctl\Cache` |
+### Your lists
+
+`configs/` in the clone holds the lists q6ctl works from. Edit them freely and commit your changes like any other file in the repo:
+
+| File | What it controls |
+|---|---|
+| [`configs/apps.json`](configs/apps.json) | The apps to have on the TV (see below) |
+| [`configs/packages.json`](configs/packages.json) | What `debloat apply` does to each pre-installed app: `action` is `disable`, `uninstall`, `suspend` (for apps TCL's updater brings back) or `skip` (keep it). `risk` and `category` are shown in the Debloat table |
+| [`configs/dns_providers.json`](configs/dns_providers.json) | The Private DNS hostnames that `dns set` and the DNS area offer; `default` is the one used when you give no hostname |
 
 ### Your app list
 
-[`src/q6ctl/data/apps.json`](src/q6ctl/data/apps.json) lists the apps to have on the TV. `apps install` with no name offers every app in it, so a new or reset TV gets the same set.
+[`configs/apps.json`](configs/apps.json) lists the apps to have on the TV. `apps install` with no name offers every app in it, so a new or reset TV gets the same set.
 
 - An entry with `repo` is installed from that GitHub repo's latest release. The APK is downloaded each time and deleted after installing, and `apps update` updates it.
 - An entry without `repo` is a Play Store app. q6ctl opens its Play Store page on the TV and waits while you select Install. The Play Store keeps it updated.

@@ -3,7 +3,6 @@
   "packages": [
     {
       "id": "com.tcl.waterfall.overseas",
-      "displayName": "TCL Waterfall (system UI service)",
       "category": "system-critical",
       "action": "skip",
       "risk": "critical",
@@ -11,7 +10,6 @@
     },
     {
       "id": "com.android.location.fused",
-      "displayName": "Fused Location Provider",
       "category": "system-critical",
       "action": "skip",
       "risk": "critical",
@@ -19,7 +17,6 @@
     },
     {
       "id": "com.google.android.apps.tv.launcherx",
-      "displayName": "Google TV stock launcher",
       "category": "system-critical",
       "action": "skip",
       "risk": "critical",
@@ -27,7 +24,6 @@
     },
     {
       "id": "com.google.android.tungsten.setupwraith",
-      "displayName": "Google TV setup/recovery (RecoveryActivity)",
       "category": "system-critical",
       "action": "skip",
       "risk": "critical",
@@ -35,7 +31,6 @@
     },
     {
       "id": "com.tcl.channelplus",
-      "displayName": "TCL Channel+",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -43,7 +38,6 @@
     },
     {
       "id": "com.tcl.dashboard",
-      "displayName": "TCL Dashboard",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "medium",
@@ -51,7 +45,6 @@
     },
     {
       "id": "com.tcl.esticker",
-      "displayName": "TCL eSticker",
       "category": "tcl-bloat",
       "action": "suspend",
       "risk": "low",
@@ -59,7 +52,6 @@
     },
     {
       "id": "com.tcl.eva",
-      "displayName": "TCL Eva (assistant)",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -67,7 +59,6 @@
     },
     {
       "id": "com.tcl.exhibit",
-      "displayName": "TCL Exhibit (T-Exhibition)",
       "category": "tcl-bloat",
       "action": "suspend",
       "risk": "low",
@@ -75,7 +66,6 @@
     },
     {
       "id": "com.tcl.gallery",
-      "displayName": "TCL Gallery",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -83,7 +73,6 @@
     },
     {
       "id": "com.tcl.gamebar",
-      "displayName": "TCL Game Bar",
       "category": "tcl-bloat",
       "action": "skip",
       "risk": "low",
@@ -91,7 +80,6 @@
     },
     {
       "id": "com.tcl.globalkeyoverlay",
-      "displayName": "TCL Global Key Overlay",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "medium",
@@ -99,7 +87,6 @@
     },
     {
       "id": "com.tcl.hearaid",
-      "displayName": "TCL HearAid",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -107,7 +94,6 @@
     },
     {
       "id": "com.tcl.hotelmenu",
-      "displayName": "TCL Hotel Menu",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -115,7 +101,6 @@
     },
     {
       "id": "com.tcl.magiconnectfree",
-      "displayName": "TCL MagiConnect",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -123,7 +108,6 @@
     },
     {
       "id": "com.tcl.messagebox",
-      "displayName": "TCL Message Box",
       "category": "tcl-bloat",
       "action": "suspend",
       "risk": "low",
@@ -131,7 +115,6 @@
     },
     {
       "id": "com.tcl.smartalexa",
-      "displayName": "TCL Smart Alexa integration",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "medium",
@@ -139,7 +122,6 @@
     },
     {
       "id": "com.tcl.suspension",
-      "displayName": "TCL Suspension (floating overlay)",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "medium",
@@ -147,7 +129,6 @@
     },
     {
       "id": "com.tcl.t_solo",
-      "displayName": "TCL T-Solo",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -155,7 +136,6 @@
     },
     {
       "id": "com.tcl.ui_mediaCenter",
-      "displayName": "TCL Media Center UI",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "medium",
@@ -163,7 +143,6 @@
     },
     {
       "id": "com.tcl.usercenter",
-      "displayName": "TCL User Center",
       "category": "tcl-bloat",
       "action": "uninstall",
       "risk": "low",
@@ -171,7 +150,6 @@
     },
     {
       "id": "com.tcl.browser",
-      "displayName": "BrowseHere (TCL stock browser)",
       "category": "stock-app-replaced",
       "action": "disable",
       "risk": "low",
@@ -179,7 +157,6 @@
     },
     {
       "id": "tv.mopa.ginga",
-      "displayName": "Ginga (Brazilian broadcast interactivity)",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "low",
@@ -187,7 +164,6 @@
     },
     {
       "id": "com.tcl.ocean.instructions",
-      "displayName": "TCL e-manual",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "low",
@@ -195,7 +171,6 @@
     },
     {
       "id": "com.tcl.repairguide",
-      "displayName": "TCL Repair Guide",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "low",
@@ -203,7 +178,6 @@
     },
     {
       "id": "com.tcl.logkit",
-      "displayName": "TCL Logkit",
       "category": "tcl-bloat",
       "action": "disable",
       "risk": "low",
@@ -211,7 +185,6 @@
     },
     {
       "id": "com.google.android.feedback",
-      "displayName": "Google Feedback",
       "category": "google-unused",
       "action": "disable",
       "risk": "low",
@@ -219,7 +192,6 @@
     },
     {
       "id": "com.google.android.play.games",
-      "displayName": "Google Play Games",
       "category": "google-unused",
       "action": "disable",
       "risk": "low",
@@ -227,7 +199,6 @@
     },
     {
       "id": "com.google.android.youtube.tvmusic",
-      "displayName": "YouTube Music",
       "category": "google-unused",
       "action": "disable",
       "risk": "low",
@@ -235,7 +206,6 @@
     },
     {
       "id": "com.google.android.apps.tv.dreamx",
-      "displayName": "Google TV Ambient mode",
       "category": "google-unused",
       "action": "disable",
       "risk": "medium",
@@ -243,7 +213,6 @@
     },
     {
       "id": "com.google.android.youtube.tv",
-      "displayName": "YouTube",
       "category": "kept",
       "action": "skip",
       "risk": "low",
@@ -251,7 +220,6 @@
     },
     {
       "id": "com.netflix.ninja",
-      "displayName": "Netflix",
       "category": "kept",
       "action": "skip",
       "risk": "low",
@@ -259,7 +227,6 @@
     },
     {
       "id": "com.amazon.amazonvideo.livingroom",
-      "displayName": "Prime Video",
       "category": "kept",
       "action": "skip",
       "risk": "low",
@@ -267,7 +234,6 @@
     },
     {
       "id": "com.google.android.katniss",
-      "displayName": "Google Assistant",
       "category": "kept",
       "action": "skip",
       "risk": "medium",
@@ -275,7 +241,6 @@
     },
     {
       "id": "com.tcl.airplay2",
-      "displayName": "AirPlay",
       "category": "kept",
       "action": "skip",
       "risk": "low",

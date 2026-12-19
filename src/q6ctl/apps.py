@@ -1,4 +1,4 @@
-"""Apps: the list of apps to have on the TV (data/apps.json), installed from
+"""Apps: the list of apps to have on the TV (configs/apps.json), installed from
 GitHub releases or the Play Store; sideloading local APKs; and uninstalling
 user-installed apps.
 
@@ -27,10 +27,9 @@ import re
 import shlex
 import tempfile
 import urllib.request
-from importlib import resources
 from pathlib import Path
 
-from . import adb, debloat, ui
+from . import adb, debloat, paths, ui
 
 # "arm" is a substring of "arm64", and "x86" of "x86_64". A 32-bit TV taking a
 # plain substring match grabbed an arm64 build for real once and failed with
@@ -57,9 +56,8 @@ PLAY_STORE = "com.android.vending"
 # --- the app list ------------------------------------------------------------
 
 def catalog_path():
-    """data/apps.json. q6ctl runs from its repository (an editable install),
-    so this is the file in the repository."""
-    return Path(str(resources.files("q6ctl.data").joinpath("apps.json")))
+    """configs/apps.json in the clone."""
+    return paths.configs_dir() / "apps.json"
 
 
 def _read_catalog():

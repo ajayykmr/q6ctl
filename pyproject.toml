@@ -24,6 +24,3 @@ classifiers = [
 
 [project.scripts]
 q6ctl = "q6ctl.cli:main"
-
-[tool.setuptools.package-data]
-q6ctl = ["data/*.json"]

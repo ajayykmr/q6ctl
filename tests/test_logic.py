@@ -499,10 +499,21 @@ class Folders(unittest.TestCase):
         clone = Path(__file__).resolve().parents[1]
         self.assertEqual(paths.clone_dir(), clone)
         self.assertEqual(paths.data_dir(), clone / "data")
-        with mock.patch.object(paths, "user_config", lambda: {}):
-            self.assertEqual(paths.wallpapers_dir(), clone / "data" / "wallpapers")
-            self.assertEqual(paths.apk_dir(), clone / "data" / "apk")
+        self.assertEqual(paths.wallpapers_dir(), clone / "data" / "wallpapers")
+        self.assertEqual(paths.apk_dir(), clone / "data" / "apk")
         self.assertEqual(projectivy.backups_dir(), clone / "data" / "projectivy-backups")
+
+    def test_the_lists_live_in_configs(self):
+        clone = Path(__file__).resolve().parents[1]
+        self.assertEqual(paths.configs_dir(), clone / "configs")
+        self.assertEqual(apps.catalog_path(), clone / "configs" / "apps.json")
+        self.assertTrue(debloat.load_catalog())
+        self.assertIn("providers", dns.providers())
+
+    def test_outside_a_clone_the_lists_are_missing(self):
+        with mock.patch.object(paths, "clone_dir", lambda: None), self.assertRaises(ui.Failure) as cm:
+            paths.configs_dir()
+        self.assertIn("uv tool install -e .", str(cm.exception))
 
     def test_outside_a_clone_the_os_data_folder(self):
         with mock.patch.object(paths, "clone_dir", lambda: None):
