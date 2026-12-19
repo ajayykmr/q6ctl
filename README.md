@@ -58,7 +58,15 @@ This opens the menu, also on a new or reset TV: q6ctl checks what each action ne
 
 In the Low energy mode (the TV's default), the TV drops Wi-Fi in standby, and Android then turns Wireless debugging off. Nothing turns it back on by itself, so after the TV wakes, switch it on again in Developer options; it needs no new pairing. `energy set optimized` keeps the network up in standby instead, at some power cost.
 
-The menu is a full-screen app that opens with the TV's status, then the sections above. Arrows move, Enter opens or confirms, Esc goes back, cancels a question or stops a wait for the TV, `q` quits, and Ctrl-C quits from anywhere. The bottom line lists the keys that work on the current screen. Each action asks for what it needs in a dialog. Before a change that needs `--yes` as a command (see [Scripts and AI agents](#scripts-and-ai-agents)), it shows the change and asks. Afterwards it shows the same action as a command, for example:
+The menu is one full-screen view. The top line shows the TV's status, the areas above are listed on the left, and the chosen area fills the right as a live table of what's on the TV. Results appear at the bottom.
+
+- `1` to `9` or the arrows pick an area; Tab moves between the areas and the table.
+- Single-letter keys act on the table, and the bottom line lists them. A key acts on the marked rows, or on the current row when none is marked; keys that apply or reset in bulk act on every row then. Enter uses the current row where that makes sense, such as picking a DNS provider or energy mode.
+- Space marks a row, Ctrl+A marks or unmarks every row, `/` filters the rows.
+- Esc clears the filter, then the marks, cancels a question, or stops a wait for the TV.
+- Ctrl+R reads the TV again, Ctrl+P finds any action by name, `L` makes the results taller, `q` quits, and Ctrl-C quits from anywhere.
+
+Each action asks for what it needs in a dialog. Before a change that needs `--yes` as a command (see [Scripts and AI agents](#scripts-and-ai-agents)), it shows the change and asks. Afterwards it shows the same action as a command, for example:
 
 ```
 Same thing as a command:  q6ctl tweaks apply --yes

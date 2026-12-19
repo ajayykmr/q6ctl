@@ -43,6 +43,22 @@ class Contract(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("invalid choice", r.stderr)
 
+    def test_missing_dependency_names_the_fix(self):
+        import q6ctl
+
+        err = io.StringIO()
+        with mock.patch.dict(sys.modules, {"textual": None, "textual.app": None}), \
+                mock.patch.object(ui, "interactive", lambda: True), mock.patch.object(sys, "stderr", err):
+            sys.modules.pop("q6ctl.menu", None)  # import the menu afresh, without textual
+            saved = q6ctl.__dict__.pop("menu", None)
+            try:
+                code = cli.main([])
+            finally:
+                if saved is not None:
+                    q6ctl.menu = saved
+        self.assertEqual(code, 1)
+        self.assertIn("uv tool install -e .", err.getvalue())
+
     def test_double_dash_before_a_command_name(self):
         cli.build_parser()
         sep = cli._command_separator

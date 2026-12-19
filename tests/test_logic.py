@@ -446,6 +446,17 @@ class Discovery(unittest.TestCase):
             self.assertEqual(connect.address(self.MDNS_NAME), "192.168.88.5")
 
 
+class MenuHeader(unittest.TestCase):
+    def test_not_connected_reads_as_one_sentence(self):
+        from q6ctl import menu
+
+        with mock.patch.object(menu.connect, "ensure", side_effect=ui.Failure(connect.NOT_FOUND)):
+            text, connected = menu._header(None)
+        self.assertFalse(connected)
+        self.assertIn("Not connected: No TV found on the network.", text)
+        self.assertNotIn("Check that", text)
+
+
 class Confirm(unittest.TestCase):
     def setUp(self):
         ui.opts.yes = False
