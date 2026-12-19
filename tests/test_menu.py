@@ -16,9 +16,9 @@ def row(key, *cells, **extra):
 
 FIXTURES = {
     menu.AppsArea: [
-        row("gh.app", "✓ Gh App", "1.0", "1.1 ↑", "o/gh", "✓", name="Gh App", package="gh.app", repo="o/gh",
+        row("gh.app", "✓ Gh App", "1.0", "1.1 ↑", "GitHub: o/gh", "✓", name="Gh App", package="gh.app", repo="o/gh",
             listed=True, installed="1.0", source="github"),
-        row("play.app", "  Play App", "-", "auto", "Play Store", "✓", name="Play App", package="play.app",
+        row("play.app", "  Play App", "-", "Play Store", "Play Store", "✓", name="Play App", package="play.app",
             repo=None, listed=True, installed=None, source="play"),
         row("new.app", "✓ new.app", "2.0", "-", "Play Store", "✗", name="new.app", package="new.app",
             repo=None, listed=False, installed="2.0", source="play"),
@@ -35,6 +35,12 @@ FIXTURES = {
         row("adguard", "● AdGuard", "dns.adguard-dns.com", "in use", hostname="dns.adguard-dns.com", custom=False),
         row("custom", "○ Custom", "(asks for it)", "", hostname=None, custom=True),
         row("off", "○ Off", "", "", hostname=None, custom=False),
+    ],
+    menu.WallpapersArea: [
+        row("here.mp4", "here.mp4", "30 MB", "30 MB", "✓ on both", name="here.mp4", path="/w/here.mp4",
+            local_size=30, device_size=30, state="on TV"),
+        row("tv.mp4", "tv.mp4", "-", "40 MB", "← TV only", name="tv.mp4", path="/w/tv.mp4",
+            local_size=None, device_size=40, state="TV only"),
     ],
     menu.EnergyArea: [row(k, k, "", "") for k in ("low", "optimized", "increased")],
     menu.TweaksArea: [row(k, k, "", "", "") for k in ("window_animation_scale", "screensaver_enabled")],
@@ -186,6 +192,18 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
             await self.finished(pilot)
             self.assertEqual(self.ran[0][1].mode, "optimized")
 
+    async def test_enter_opens_a_wallpaper_on_this_pc(self):
+        with mock.patch.object(menu, "open_file") as open_file:
+            async with self.make_app().run_test(size=(120, 36)) as pilot:
+                await self.ready(pilot, menu.WallpapersArea)
+                await pilot.press("enter")
+                await pilot.pause()
+                open_file.assert_called_once_with("/w/here.mp4")
+                await pilot.press("down", "enter")
+                await pilot.pause()
+                self.assertEqual(open_file.call_count, 1)  # only on the TV: nothing to open
+                self.assertIn("l copies it to this PC first", list(self.app._notifications)[-1].message)
+
     async def test_custom_dns_asks_for_the_hostname(self):
         async with self.make_app(cmd_dns_set=self.record("dns")).run_test(size=(120, 36)) as pilot:
             await self.ready(pilot, menu.DnsArea)
@@ -336,3 +354,16 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenFile(unittest.TestCase):
+    def test_each_os_uses_its_own_opener(self):
+        for platform, opener in (("darwin", "open"), ("linux", "xdg-open")):
+            with mock.patch.object(menu.sys, "platform", platform), \
+                    mock.patch.object(menu.subprocess, "Popen") as popen:
+                menu.open_file("/w/a.mp4")
+            self.assertEqual(popen.call_args.args[0], [opener, "/w/a.mp4"])
+        with mock.patch.object(menu.sys, "platform", "win32"), \
+                mock.patch.object(menu.os, "startfile", create=True) as startfile:
+            menu.open_file("C:\\w\\a.mp4")
+        startfile.assert_called_once_with("C:\\w\\a.mp4")

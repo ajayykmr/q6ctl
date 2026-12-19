@@ -16,6 +16,8 @@ never color alone, so screen readers can follow them.
 
 import os
 import queue
+import subprocess
+import sys
 import threading
 import traceback
 
@@ -265,10 +267,10 @@ class AppsArea(Area):
             if tag != "?" and r["installed"] and not apps.is_up_to_date(r["installed"], tag):
                 return f"{tag} ↑"
             return tag
-        return "auto" if r["source"] == "play" else "-"
+        return "Play Store" if r["source"] == "play" else "-"
 
     def cells(self, r):
-        source = r["repo"] or ("Play Store" if r["source"] == "play" else "APK file")
+        source = f"GitHub: {r['repo']}" if r["repo"] else ("Play Store" if r["source"] == "play" else "APK file")
         return [_tick(r["installed"]) + r["name"], r["installed"] or "-", self.latest(r), source,
                 "✓" if r["listed"] else "✗"]
 
@@ -286,7 +288,7 @@ class AppsArea(Area):
         self.render_rows()
 
     def describe(self, r):
-        where = r["repo"] and f"GitHub {r['repo']}" or ("Play Store (it updates the app)" if r["source"] == "play"
+        where = r["repo"] and f"GitHub: {r['repo']}" or ("Play Store (it updates the app)" if r["source"] == "play"
                                                          else "installed from an APK file")
         text = f"{r['package']} · {where}"
         return text + ("" if r["listed"] else " · not in your list: a adds it")
@@ -395,14 +397,26 @@ class WallpapersArea(Area):
 
     def fetch(self):
         folder = paths.wallpapers_dir(None)
-        rows = [{**w, "key": w["name"], "cells": [w["name"], cli._mb(w["local_size"]), cli._mb(w["device_size"]),
+        rows = [{**w, "key": w["name"], "path": folder / w["name"], "cells": [w["name"], cli._mb(w["local_size"]), cli._mb(w["device_size"]),
                                                   self.STATES.get(w["state"], w["state"])]}
                 for w in wallpapers.status(folder)]
         return rows, f"This PC: {folder}\nTV:      {wallpapers.DEVICE_DIR}"
 
     def describe(self, r):
-        return {"not pushed": "p copies it to the TV.", "TV only": "l copies it to this PC.",
-                "differs": "The copies differ in size."}.get(r["state"], "")
+        state = {"not pushed": "p copies it to the TV.", "TV only": "l copies it to this PC.",
+                 "differs": "The copies differ in size."}.get(r["state"], "")
+        return " ".join(t for t in (state, "Enter opens it on this PC." if r["local_size"] is not None else "") if t)
+
+    def use(self):
+        r = self.current()
+        if not r:
+            return
+        if r["local_size"] is None:
+            return self.say(f"{r['name']} is only on the TV: l copies it to this PC first.")
+        try:
+            open_file(r["path"])
+        except OSError as e:
+            self.say(f"Couldn't open {r['path']}: {e}")
 
     def action_push(self):
         if not self.marks:
@@ -425,6 +439,17 @@ class WallpapersArea(Area):
         if not rows:
             return self.say("Delete works on files that are on the TV.")
         self.run("delete from TV", ["wallpapers", "remove", *[r["name"] for r in rows]])
+
+
+def open_file(path):
+    """Open a file in this PC's default app for it, without waiting and
+    without letting the app write over the menu."""
+    if sys.platform == "win32":
+        os.startfile(path)
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen([opener, str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 class ProjectivyArea(Area):

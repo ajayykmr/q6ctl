@@ -61,7 +61,7 @@ In the Low energy mode (the TV's default), the TV drops Wi-Fi in standby, and An
 The menu is one full-screen view. The top line shows the TV's status, the areas above are listed on the left, and the chosen area fills the right as a live table of what's on the TV. Results appear at the bottom.
 
 - `1` to `9` or the arrows pick an area; Tab moves between the areas and the table.
-- Single-letter keys act on the table, and the bottom line lists them. A key acts on the marked rows, or on the current row when none is marked; keys that apply or reset in bulk act on every row then. Enter uses the current row where that makes sense, such as picking a DNS provider or energy mode.
+- Single-letter keys act on the table, and the bottom line lists them. A key acts on the marked rows, or on the current row when none is marked; keys that apply or reset in bulk act on every row then. Enter uses the current row where that makes sense, such as picking a DNS provider or energy mode, or opening a wallpaper on this PC.
 - Space marks a row, Ctrl+A marks or unmarks every row, `/` filters the rows.
 - Esc clears the filter, then the marks, cancels a question, or stops a wait for the TV.
 - Ctrl+R reads the TV again, Ctrl+P finds any action by name, `L` makes the results taller, `q` quits, and Ctrl-C quits from anywhere.
