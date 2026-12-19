@@ -16,12 +16,14 @@ def row(key, *cells, **extra):
 
 FIXTURES = {
     menu.AppsArea: [
-        row("gh.app", "✓ Gh App", "1.0", "1.1 ↑", "GitHub: o/gh", "✓", name="Gh App", package="gh.app", repo="o/gh",
-            listed=True, installed="1.0", source="github"),
-        row("play.app", "  Play App", "-", "Play Store", "Play Store", "✓", name="Play App", package="play.app",
-            repo=None, listed=True, installed=None, source="play"),
-        row("new.app", "✓ new.app", "2.0", "-", "Play Store", "✗", name="new.app", package="new.app",
-            repo=None, listed=False, installed="2.0", source="play"),
+        row("gh.app", "Gh App", "1.0", "↑ update 1.1", "GitHub: o/gh", name="Gh App", package="gh.app", repo="o/gh",
+            listed=True, installed="1.0", source="github", state="ok"),
+        row("play.app", "Play App", "-", "↓ not installed", "Play Store", name="Play App", package="play.app",
+            repo=None, listed=True, installed=None, source="play", state="missing"),
+        row("new.app", "new.app", "2.0", "+ not in list", "Play Store", name="new.app", package="new.app",
+            repo=None, listed=False, installed="2.0", source="play", state="unlisted"),
+        row("tv.app", "tv.app", "5.0", "✓ came with TV", "Came with the TV", name="tv.app", package="tv.app",
+            repo=None, listed=False, installed="5.0", source="preinstalled", state="preinstalled"),
     ],
     menu.DebloatArea: [
         row("a.done", "✓ a.done", "tcl-bloat", "disable", "low", "disabled", id="a.done", category="tcl-bloat",
@@ -123,7 +125,7 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
             area = await self.ready(pilot)
             self.assertEqual(self.app.theme, "catppuccin-mocha")
             self.assertIn("Home Projectivy", str(self.app.screen.query_one("#statusline").render()))
-            self.assertEqual(area.query_one(DataTable).row_count, 3)
+            self.assertEqual(area.query_one(DataTable).row_count, 4)
             self.assertEqual(self.app.screen.sub_title, "Apps")
 
     async def test_number_key_switches_area_without_a_new_screen(self):
@@ -141,7 +143,7 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
             await pilot.press("slash", *"gh")
             self.assertEqual(area.query_one(DataTable).row_count, 1)
             await pilot.press("escape")
-            self.assertEqual(area.query_one(DataTable).row_count, 3)
+            self.assertEqual(area.query_one(DataTable).row_count, 4)
 
     # --- keys run commands on the rows -----------------------------------------
 
@@ -168,6 +170,19 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
             await pilot.press("a")  # Gh App is already listed
             await pilot.pause(0.2)
             self.assertEqual(self.ran, [])
+
+    async def test_apps_keys_sync_drop_and_refuse_preinstalled(self):
+        async with self.make_app(cmd_apps_sync=self.record("sync"), cmd_apps_drop=self.record("drop"),
+                                 cmd_apps_uninstall=self.record("uninstall")).run_test(size=(120, 36)) as pilot:
+            await self.ready(pilot)
+            await pilot.press("s")
+            await self.finished(pilot)
+            await pilot.press("down", "r")  # Play App: listed, not installed
+            await self.finished(pilot)
+            await pilot.press("down", "down", "d")  # tv.app came with the TV
+            await pilot.pause(0.2)
+            self.assertEqual([r[0] for r in self.ran], ["sync", "drop"])
+            self.assertEqual(self.ran[1][1].names, ["Play App"])
 
     async def test_debloat_apply_without_marks_takes_every_pending_row(self):
         async with self.make_app(cmd_debloat_apply=self.record("apply")).run_test(size=(120, 36)) as pilot:
@@ -286,7 +301,7 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
 
         async with self.make_app(cmd_apps_sideload=fake_sideload).run_test(size=(120, 36)) as pilot:
             await self.ready(pilot)
-            await pilot.press("s")
+            await pilot.press("l")
             await self.until(pilot, lambda: isinstance(self.app.screen, CheckboxDialog))
             await pilot.press("down", "space", "enter")
             await self.finished(pilot)

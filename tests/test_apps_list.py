@@ -1,5 +1,5 @@
-"""The app list (configs/apps.json): Play Store entries, `apps add`, and dropping
-an uninstalled app from the list. No TV needed."""
+"""The app list (configs/apps.json): Play Store entries, `apps add`, `apps drop`,
+`apps sync`, and how the TV compares to the list. No TV needed."""
 
 import io
 import json
@@ -142,15 +142,70 @@ class AddAndRemove(ListFile):
         self.assertEqual(code, 0)
         self.assertEqual([a["package"] for a in self.saved()["apps"]].count("play.app"), 1)
 
-    def test_uninstall_drops_the_app_from_the_list(self):
-        args = cli.build_parser().parse_args(["apps", "uninstall", "play.app", "--yes"])
+    def run_cmd(self, *argv):
+        args = cli.build_parser().parse_args(argv)
         cli._set_options(args)
-        with mock.patch.object(cli, "_device", lambda a: None), \
-                mock.patch.object(apps, "check_removable", lambda p: None), \
-                mock.patch.object(apps, "uninstall", lambda p: {"package": p, "status": "uninstalled"}), \
-                mock.patch.object(ui, "info"), mock.patch("sys.stdout", io.StringIO()):
-            self.assertEqual(cli.run(args), 0)
+        out = io.StringIO()
+        with mock.patch.object(cli, "_device", lambda a: None), mock.patch.object(ui, "info"), \
+                mock.patch.object(ui, "interactive", lambda: False), mock.patch("sys.stdout", out):
+            code = cli.run(args)
+        return code, out.getvalue()
+
+    def test_uninstall_leaves_the_list_alone(self):
+        with mock.patch.object(apps, "check_removable", lambda p: None), \
+                mock.patch.object(apps, "uninstall", lambda p: {"package": p, "status": "uninstalled"}):
+            code, _ = self.run_cmd("apps", "uninstall", "play.app", "--yes")
+        self.assertEqual(code, 0)
+        self.assertEqual([a["package"] for a in self.saved()["apps"]], ["gh.app", "play.app"])
+
+    def test_drop_takes_apps_out_of_the_list_only(self):
+        with mock.patch.object(apps, "uninstall") as uninstall:
+            code, out = self.run_cmd("apps", "drop", "Play")
+        self.assertEqual(code, 0)
+        uninstall.assert_not_called()
         self.assertEqual([a["package"] for a in self.saved()["apps"]], ["gh.app"])
+        self.assertIn("stay on the TV", out)
+
+    def test_drop_matches_a_package_name_too(self):
+        code, _ = self.run_cmd("apps", "drop", "gh.app")
+        self.assertEqual(code, 0)
+        self.assertEqual([a["package"] for a in self.saved()["apps"]], ["play.app"])
+
+    def test_drop_dry_run_writes_nothing(self):
+        before = self.path.read_text()
+        code, _ = self.run_cmd("apps", "drop", "Play", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.path.read_text(), before)
+
+    def test_sync_installs_every_listed_app(self):
+        seen = []
+        with mock.patch.object(apps, "unlisted_apps", lambda: ["extra.app"]), \
+                mock.patch.object(apps, "install_app",
+                                  lambda e, **k: seen.append(e["name"]) or {"name": e["name"], "status": "up-to-date"}):
+            code, _ = self.run_cmd("apps", "sync")
+        self.assertEqual(code, 0)
+        self.assertEqual(seen, ["Gh", "Play"])
+
+
+class Overview(ListFile):
+    def test_states_compare_the_tv_with_the_list(self):
+        versions = {"gh.app": "1.0", "extra.app": "2.0", "com.netflix.ninja": "9"}
+        with mock.patch.object(apps.adb, "package_version_name", lambda p: versions.get(p)), \
+                mock.patch.object(apps, "installers", lambda: {"extra.app": apps.PLAY_STORE}), \
+                mock.patch.object(apps, "unlisted_apps", lambda: ["extra.app"]), \
+                mock.patch.object(apps, "preinstalled_apps", lambda: ["com.netflix.ninja"]):
+            rows = {r["package"]: r for r in apps.overview()}
+        self.assertEqual({p: r["state"] for p, r in rows.items()},
+                         {"gh.app": "ok", "play.app": "missing", "extra.app": "unlisted",
+                          "com.netflix.ninja": "preinstalled"})
+        self.assertEqual(apps.source_text(rows["gh.app"]), "GitHub: o/gh")
+        self.assertEqual(apps.source_text(rows["com.netflix.ninja"]), "Came with the TV")
+
+    def test_preinstalled_means_launchable_and_not_user_installed(self):
+        out = "com.netflix.ninja/.Main\ncom.spocky.projengmenu/.Home\ncom.android.tv.settings/.Main\n"
+        with mock.patch.object(apps.adb, "shell", lambda c, **k: result(out)), \
+                mock.patch.object(apps, "user_apps", lambda: ["com.spocky.projengmenu"]):
+            self.assertEqual(apps.preinstalled_apps(), ["com.android.tv.settings", "com.netflix.ninja"])
 
 
 class RealListIsValid(unittest.TestCase):

@@ -238,48 +238,49 @@ def _tick(done):
 
 class AppsArea(Area):
     NAME = "Apps"
-    COLUMNS = ("APP", "INSTALLED", "LATEST", "SOURCE", "LIST")
-    COMMANDS = ("install", "update", "add", "uninstall", "sideload")
-    BINDINGS = [Binding("i", "install", "Install"), Binding("u", "update", "Update"),
-                Binding("a", "add", "Add to list"), Binding("d", "uninstall", "Uninstall"),
-                Binding("s", "sideload", "Sideload APKs")]
+    COLUMNS = ("APP", "INSTALLED", "STATE", "SOURCE")
+    COMMANDS = ("sync", "install", "update", "add", "drop", "uninstall", "sideload")
+    BINDINGS = [Binding("s", "sync", "Sync"), Binding("i", "install", "Install"), Binding("u", "update", "Update"),
+                Binding("a", "add", "Add to list"), Binding("r", "drop", "Drop from list"),
+                Binding("d", "uninstall", "Uninstall"), Binding("l", "sideload", "Load APKs")]
+    MARKS = {"ok": "✓ ok", "missing": "↓ not installed", "unlisted": "+ not in list", "preinstalled": "✓ came with TV"}
 
     def fetch(self):
-        rows = [{"key": a["package"] or a["name"], "name": a["name"], "package": a["package"], "repo": a["repo"],
-                 "listed": True, "installed": a["installed"], "source": a["source"]}
-                for a in apps.catalog_status()]
-        installers = apps.installers()
-        unlisted = apps.unlisted_apps()
-        rows += [{"key": p, "name": p, "package": p, "repo": None, "listed": False,
-                  "installed": adb.package_version_name(p),
-                  "source": "play" if installers.get(p) == apps.PLAY_STORE else "apk"} for p in unlisted]
+        rows = apps.overview()
         for r in rows:
+            r["key"] = r["package"] or r["name"]
             r["cells"] = self.cells(r)
-        hint = (f"{len(rows) - len(unlisted)} apps in your list ({apps.catalog_path()}), "
-                f"{len(unlisted)} installed but not in it. ✓ in the list, ✗ not.")
+        count = {s: sum(r["state"] == s for r in rows) for s in apps.STATES}
+        hint = (f"{count['ok'] + count['missing']} apps in your list ({apps.catalog_path()}): "
+                f"{count['missing']} not installed. {count['unlisted']} installed but not in it. "
+                f"{count['preinstalled']} came with the TV (Debloat manages those). s makes the TV match the list.")
         return rows, hint
 
-    def latest(self, r):
-        if r["repo"]:
-            tag = self.app.latest.get(r["repo"])
-            if tag is None:
-                return "…"
-            if tag != "?" and r["installed"] and not apps.is_up_to_date(r["installed"], tag):
-                return f"{tag} ↑"
+    def update_tag(self, r):
+        """The newer GitHub release for an installed app, or None."""
+        tag = self.app.latest.get(r["repo"]) if r["repo"] else None
+        if tag and tag != "?" and r["installed"] and not apps.is_up_to_date(r["installed"], tag):
             return tag
-        return "Play Store" if r["source"] == "play" else "-"
+        return None
 
     def cells(self, r):
-        source = f"GitHub: {r['repo']}" if r["repo"] else ("Play Store" if r["source"] == "play" else "APK file")
-        return [_tick(r["installed"]) + r["name"], r["installed"] or "-", self.latest(r), source,
-                "✓" if r["listed"] else "✗"]
+        name = self.app.titles.get(r["package"]) if not r["listed"] else None
+        state = f"↑ update {self.update_tag(r)}" if self.update_tag(r) else self.MARKS[r["state"]]
+        return [name or r["name"], r["installed"] or "-", state, apps.source_text(r)]
 
     def after_fetch(self):
+        """Newest GitHub releases, and readable names for apps not in the list
+        (from their Play Store page), once per session."""
         for repo in {r["repo"] for r in self.rows if r["repo"]} - set(self.app.latest):
             try:
                 self.app.latest[repo] = apps.latest_release(repo).get("tag_name") or "?"
-            except Exception:  # offline or rate-limited: the column says so
+            except Exception:  # offline or rate-limited: no update shown
                 self.app.latest[repo] = "?"
+        for package in {r["package"] for r in self.rows if not r["listed"]} - set(self.app.titles):
+            try:
+                self.app.titles[package] = apps.play_title(package)
+            except Exception:
+                self.app.titles[package] = None
         self.app.call_from_thread(self.refresh_cells)
 
     def refresh_cells(self):
@@ -288,15 +289,23 @@ class AppsArea(Area):
         self.render_rows()
 
     def describe(self, r):
-        where = r["repo"] and f"GitHub: {r['repo']}" or ("Play Store (it updates the app)" if r["source"] == "play"
-                                                         else "installed from an APK file")
-        text = f"{r['package']} · {where}"
-        return text + ("" if r["listed"] else " · not in your list: a adds it")
+        text = {"ok": "In your list and on the TV.",
+                "missing": "In your list, not on the TV: i installs it, r drops it from the list.",
+                "unlisted": "On the TV, not in your list: a adds it, d uninstalls it.",
+                "preinstalled": "Came with the TV: disable it in Debloat if you don't want it."}[r["state"]]
+        if self.update_tag(r):
+            text = "A newer release is out: u updates it."
+        if r["source"] == "play" and r["state"] != "preinstalled":
+            text += " The Play Store keeps it updated."
+        return f"{r['package']} · {text}"
+
+    def action_sync(self):
+        self.run("sync", ["apps", "sync"])
 
     def action_install(self):
         rows = self.targets(lambda r: r["listed"])
         if not rows:
-            return self.say("Install works on apps in your list (✓ in LIST).")
+            return self.say("Install works on apps in your list.")
         self.run("install", ["apps", "install", *[r["name"] for r in rows]])
 
     def action_update(self):
@@ -308,15 +317,22 @@ class AppsArea(Area):
         self.run("update", ["apps", "install", *[r["name"] for r in rows]])
 
     def action_add(self):
-        rows = self.targets(lambda r: not r["listed"])
+        rows = self.targets(lambda r: r["state"] == "unlisted")
         if not rows:
-            return self.say("Add works on installed apps that aren't in your list (✗ in LIST).")
+            return self.say("Add works on apps you installed that aren't in your list (+ not in list).")
         self.run("add to list", ["apps", "add", *[r["package"] for r in rows]])
+
+    def action_drop(self):
+        rows = self.targets(lambda r: r["listed"])
+        if not rows:
+            return self.say("Drop works on apps in your list.")
+        self.run("drop from list", ["apps", "drop", *[r["name"] for r in rows]])
 
     def action_uninstall(self):
         row = self.current()
-        if row is None or not row["installed"]:
-            return self.say("Uninstall works on one installed app: move to it first.")
+        if row is None or not row["installed"] or row["state"] == "preinstalled":
+            return self.say("Uninstall works on one app you installed: move to it first. "
+                            "Apps that came with the TV are disabled in Debloat instead.")
         self.run("uninstall", ["apps", "uninstall", row["package"]])
 
     def action_sideload(self):
@@ -875,6 +891,7 @@ class Q6App(App):
         self.connected = True  # until the first read says otherwise
         self.busy = False
         self.latest = {}       # GitHub repo -> latest release tag, for this session
+        self.titles = {}       # package -> its Play Store name (None: not there), for this session
         self.areas = [cls() for cls in AREAS]
         # Output while no command runs (connecting can mean pairing): it goes
         # to the results log, and into the next dialog's message.

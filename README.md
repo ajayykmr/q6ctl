@@ -16,7 +16,7 @@ Run `q6ctl` for a menu. Every menu entry is also a command, so scripts and AI ag
 | Connection | `connect`, `connect --pair` | |
 | Home launcher | `launcher set`, `launcher restore` | `launcher restore` |
 | Debloat | `debloat apply [PACKAGE...] [--category C]`, `debloat restore [PACKAGE...] [--all]` | `debloat restore` (APKs stay on `/system`) |
-| Apps | `apps list`, `apps install [NAME...]`, `apps update`, `apps add [PACKAGE...] [--all]`, `apps sideload [FILE...]`, `apps uninstall [PACKAGE]` | Uninstall can't be reversed |
+| Apps | `apps list`, `apps sync`, `apps install [NAME...]`, `apps update`, `apps add [PACKAGE...] [--all]`, `apps drop [NAME...]`, `apps sideload [FILE...]`, `apps uninstall [PACKAGE]` | `apps drop` undoes `apps add`; uninstall can't be reversed |
 | Wallpapers | `wallpapers list`, `wallpapers push [FILE...]`, `wallpapers pull [NAME...]`, `wallpapers remove [NAME...]` | `wallpapers remove` |
 | Projectivy settings | `projectivy backup`, `projectivy restore [FILE]` | |
 | DNS ad blocking | `dns set [HOSTNAME]`, `dns off` | `dns off` |
@@ -124,12 +124,22 @@ Folders:
 
 ### Your app list
 
-[`configs/apps.json`](configs/apps.json) lists the apps to have on the TV. `apps install` with no name offers every app in it, so a new or reset TV gets the same set.
+[`configs/apps.json`](configs/apps.json) lists the apps to have on the TV. `apps list` and the menu's Apps area compare it with the TV:
 
-- An entry with `repo` is installed from that GitHub repo's latest release. The APK is downloaded each time and deleted after installing, and `apps update` updates it.
+| State | Meaning | What to do |
+|---|---|---|
+| ok | In the list and on the TV | |
+| ↑ update (menu only) | A newer GitHub release is out | `apps update` |
+| not installed | In the list, not on the TV | `apps sync` or `apps install NAME`; `apps drop NAME` if you no longer want it |
+| not in list | On the TV, not in the list | `apps add PACKAGE` to keep it on a new or reset TV, or `apps uninstall PACKAGE` |
+| came with TV | Pre-installed and on the home screen, such as Netflix or YouTube | Nothing here: disable it in Debloat if you don't want it |
+
+`apps sync` makes the TV match the list, so a new or reset TV gets the same set. Uninstalling and dropping from the list are separate steps: `apps uninstall` leaves the app in the list, and `apps drop` leaves it on the TV.
+
+- An entry with `repo` is installed from that GitHub repo's latest release. The APK is downloaded each time and deleted after installing, and `apps update` (or `apps sync`) updates it.
 - An entry without `repo` is a Play Store app. q6ctl opens its Play Store page on the TV and waits while you select Install. The Play Store keeps it updated.
 
-Installed something new on the TV? `apps add` adds it to the file: a Play Store app on its own, an APK from GitHub with `--repo OWNER/NAME`. `apps uninstall` takes an app out of the file. You can also edit the file by hand:
+Installed something new on the TV? `apps add` adds it to the file: a Play Store app on its own, an APK from GitHub with `--repo OWNER/NAME`. `apps drop` takes one out. You can also edit the file by hand:
 
 ```json
 {

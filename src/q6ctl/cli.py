@@ -268,14 +268,16 @@ def cmd_debloat_restore(args):
 
 def cmd_apps_list(args):
     _device(args)
-    cat = apps.catalog_status()
-    others = apps.unlisted_apps()
-    text = ui.table([(a["name"], a["installed"] or "-", a["repo"] or "Play Store") for a in cat],
-                    ("app", "installed", "source"))
-    if others:
-        text += ("\n\nInstalled but not in the app list (`q6ctl apps add` adds them):\n"
-                 + "\n".join(f"  {p}" for p in others))
-    ui.emit({"apps": cat, "unlisted": others, "file": str(apps.catalog_path())}, text)
+    rows = apps.overview()
+    text = ui.table([(r["name"], r["installed"] or "-", apps.STATES[r["state"]], apps.source_text(r)) for r in rows],
+                    ("app", "installed", "state", "source"))
+    states = {r["state"] for r in rows}
+    if "missing" in states:
+        text += "\n\nNot installed: `q6ctl apps sync` installs every app in the list that's missing."
+    if "unlisted" in states:
+        text += ("\n\nNot in list: `q6ctl apps add PACKAGE` keeps it on a new or reset TV, "
+                 "`q6ctl apps uninstall PACKAGE` removes it.")
+    ui.emit({"apps": rows, "file": str(apps.catalog_path())}, text)
 
 
 def _resolve_app(name):
@@ -337,6 +339,37 @@ def cmd_apps_update(args):
         ui.emit([], "No apps from GitHub are installed. The Play Store updates the others.")
         return
     _install([_resolve_app(a["name"]) for a in installed])
+
+
+def cmd_apps_sync(args):
+    _device(args)
+    entries = apps.load_catalog()
+    if not entries:
+        ui.emit([], f"The app list is empty: {apps.catalog_path()}")
+        return
+    unlisted = apps.unlisted_apps()
+    if unlisted:
+        ui.info(f"Installed but not in the list (left alone): {', '.join(unlisted)}")
+    _install(entries)
+
+
+def cmd_apps_drop(args):
+    if not args.names:
+        args.names = ui.checkbox("Apps to drop from the list (Space toggles):",
+                                 [(a["name"], a["name"]) for a in apps.load_catalog()],
+                                 flag="NAME", what="An app name")
+        if not args.names:
+            raise ui.Cancelled("Nothing selected.")
+    entries = [_resolve_app(n) for n in args.names]
+    if ui.opts.dry_run:
+        return _dry_run({"drop": [e["name"] for e in entries]},
+                        "Would drop from the list: " + ", ".join(e["name"] for e in entries))
+    results = []
+    for e in entries:
+        apps.remove_from_catalog(e["package"])
+        results.append({"name": e["name"], "package": e["package"], "status": "dropped"})
+    ui.emit(results, "\n".join(f"{r['name']}: dropped from the list" for r in results)
+            + "\nApps stay on the TV: `q6ctl apps uninstall PACKAGE` removes one.")
 
 
 def cmd_apps_add(args):
@@ -438,10 +471,10 @@ def cmd_apps_uninstall(args):
         return _dry_run({"package": args.package}, f"Would uninstall {args.package} and delete its data.")
     ui.confirm(f"Uninstall {args.package}? Its data is deleted and can't be brought back.")
     r = apps.uninstall(args.package)
-    if r["status"] == "uninstalled":
-        r["removed_from_list"] = apps.remove_from_catalog(args.package)
-        if r["removed_from_list"]:
-            ui.info(f"Removed {', '.join(r['removed_from_list'])} from the app list.")
+    listed = [a["name"] for a in apps.load_catalog() if a.get("package") == args.package]
+    if r["status"] == "uninstalled" and listed:
+        ui.info(f"{listed[0]} stays in the app list, so `q6ctl apps sync` would install it again. "
+                f"`q6ctl apps drop '{listed[0]}'` takes it out.")
     _emit_results([r], "package", r)
 
 
@@ -737,8 +770,12 @@ def build_parser():
     p.add_argument("packages", nargs="*", metavar="PACKAGE")
     p.add_argument("--all", action="store_true", help="every disabled or removed catalogued app")
 
-    g = group(("apps",), "the app list (configs/apps.json): install, update, add, sideload and uninstall apps")
-    add(g, ("apps", "list"), "apps in the app list, and installed apps that aren't", cmd_apps_list)
+    g = group(("apps",), "the app list (configs/apps.json) and the TV's apps: compare, sync, install, "
+              "update, add, drop, sideload and uninstall")
+    add(g, ("apps", "list"), "every app, and how the TV compares to the list: ok, not installed, "
+        "not in list, or came with the TV", cmd_apps_list)
+    add(g, ("apps", "sync"), "make the TV match the list: install what's missing, update GitHub apps "
+        "(apps not in the list are left alone)", cmd_apps_sync)
     p = add(g, ("apps", "install"), "install apps from the list: GitHub apps directly, "
             "Play Store apps by opening their page on the TV", cmd_apps_install)
     p.add_argument("names", nargs="*", metavar="NAME", help="app name from the list, or part of it")
@@ -752,12 +789,14 @@ def build_parser():
     p.add_argument("--all", action="store_true", help="every installed app that isn't in the list")
     p.add_argument("--repo", metavar="OWNER/NAME", help="install it from this GitHub repo's releases")
     p.add_argument("--name", help="name in the list (default: its Play Store name, or the repo name)")
+    p = add(g, ("apps", "drop"), "take apps out of the list (they stay on the TV)", cmd_apps_drop)
+    p.add_argument("names", nargs="*", metavar="NAME", help="app name or package from the list")
     p = add(g, ("apps", "sideload"), "install local APK files", cmd_apps_sideload)
     p.add_argument("files", nargs="*", metavar="FILE", help="APK path, or a file name in the APK folder")
     p.add_argument("--all", action="store_true", help="every APK in the APK folder")
     p.add_argument("--dir", help="APK folder (default: Q6CTL_APK_DIR, or the data folder)")
-    p = add(g, ("apps", "uninstall"), "uninstall a user-installed app and drop it from the app list "
-            "(not reversible)", cmd_apps_uninstall)
+    p = add(g, ("apps", "uninstall"), "uninstall an app you installed (not reversible); "
+            "it stays in the list until `apps drop`", cmd_apps_uninstall)
     p.add_argument("package", nargs="?", metavar="PACKAGE")
 
     g = group(("wallpapers",), "video and image wallpapers for Projectivy")

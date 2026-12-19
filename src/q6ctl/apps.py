@@ -101,9 +101,9 @@ def remove_from_catalog(package):
 
 def find(name):
     """Catalog entries whose name contains `name` (case-insensitive). An exact
-    match wins."""
+    name or package match wins."""
     catalog = load_catalog()
-    exact = [a for a in catalog if a["name"].lower() == name.lower()]
+    exact = [a for a in catalog if name.lower() in (a["name"].lower(), (a.get("package") or "").lower())]
     if exact:
         return exact
     return [a for a in catalog if name.lower() in a["name"].lower()]
@@ -365,6 +365,42 @@ def sideload(apk_paths):
 def user_apps():
     """Third-party apps as the TV reports them now."""
     return sorted(adb.pm_list_packages("-3"))
+
+
+def preinstalled_apps():
+    """Apps that came with the TV and can be opened from its home screen
+    (enabled, with a TV launcher entry)."""
+    out = adb.shell("cmd package query-activities --brief -a android.intent.action.MAIN "
+                    "-c android.intent.category.LEANBACK_LAUNCHER", check=False).stdout
+    launchable = {line.strip().split("/")[0] for line in out.splitlines() if "/" in line}
+    return sorted(launchable - set(user_apps()))
+
+
+# How the TV compares to the list, per app.
+STATES = {"ok": "ok", "missing": "not installed", "unlisted": "not in list", "preinstalled": "came with TV"}
+
+
+def overview():
+    """Every app to show, with how the TV compares to the list (no network).
+    state: ok (listed and installed), missing (listed, not installed),
+    unlisted (installed, not listed) or preinstalled (came with the TV, shown
+    read-only: Debloat manages those)."""
+    rows = [{**a, "listed": True, "state": "ok" if a["installed"] else "missing"} for a in catalog_status()]
+    listed = {r["package"] for r in rows}
+    by = installers()
+    for p in unlisted_apps():
+        rows.append({"name": p, "package": p, "repo": None, "listed": False, "installed": adb.package_version_name(p),
+                     "source": "play" if by.get(p) == PLAY_STORE else "apk", "state": "unlisted"})
+    for p in preinstalled_apps():
+        if p not in listed:
+            rows.append({"name": p, "package": p, "repo": None, "listed": False,
+                         "installed": adb.package_version_name(p), "source": "preinstalled", "state": "preinstalled"})
+    return rows
+
+
+def source_text(row):
+    return {"github": f"GitHub: {row.get('repo')}", "play": "Play Store", "apk": "APK file",
+            "preinstalled": "Came with the TV"}[row["source"]]
 
 
 def removable_apps():
