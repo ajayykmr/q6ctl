@@ -189,23 +189,15 @@ class AddAndRemove(ListFile):
 
 class Overview(ListFile):
     def test_states_compare_the_tv_with_the_list(self):
-        versions = {"gh.app": "1.0", "extra.app": "2.0", "com.netflix.ninja": "9"}
+        versions = {"gh.app": "1.0", "extra.app": "2.0"}
         with mock.patch.object(apps.adb, "package_version_name", lambda p: versions.get(p)), \
                 mock.patch.object(apps, "installers", lambda: {"extra.app": apps.PLAY_STORE}), \
-                mock.patch.object(apps, "unlisted_apps", lambda: ["extra.app"]), \
-                mock.patch.object(apps, "preinstalled_apps", lambda: ["com.netflix.ninja"]):
+                mock.patch.object(apps, "unlisted_apps", lambda: ["extra.app"]):
             rows = {r["package"]: r for r in apps.overview()}
         self.assertEqual({p: r["state"] for p, r in rows.items()},
-                         {"gh.app": "ok", "play.app": "missing", "extra.app": "unlisted",
-                          "com.netflix.ninja": "preinstalled"})
+                         {"gh.app": "ok", "play.app": "missing", "extra.app": "unlisted"})
         self.assertEqual(apps.source_text(rows["gh.app"]), "GitHub: o/gh")
-        self.assertEqual(apps.source_text(rows["com.netflix.ninja"]), "Came with the TV")
-
-    def test_preinstalled_means_launchable_and_not_user_installed(self):
-        out = "com.netflix.ninja/.Main\ncom.spocky.projengmenu/.Home\ncom.android.tv.settings/.Main\n"
-        with mock.patch.object(apps.adb, "shell", lambda c, **k: result(out)), \
-                mock.patch.object(apps, "user_apps", lambda: ["com.spocky.projengmenu"]):
-            self.assertEqual(apps.preinstalled_apps(), ["com.android.tv.settings", "com.netflix.ninja"])
+        self.assertEqual(apps.source_text(rows["extra.app"]), "Play Store")
 
 
 class RealListIsValid(unittest.TestCase):

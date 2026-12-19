@@ -243,7 +243,7 @@ class AppsArea(Area):
     BINDINGS = [Binding("s", "sync", "Sync"), Binding("i", "install", "Install"), Binding("u", "update", "Update"),
                 Binding("a", "add", "Add to list"), Binding("r", "drop", "Drop from list"),
                 Binding("d", "uninstall", "Uninstall"), Binding("l", "sideload", "Load APKs")]
-    MARKS = {"ok": "✓ ok", "missing": "↓ not installed", "unlisted": "+ not in list", "preinstalled": "✓ came with TV"}
+    MARKS = {"ok": "✓ ok", "missing": "↓ not installed", "unlisted": "+ not in list"}
 
     def fetch(self):
         rows = apps.overview()
@@ -253,7 +253,7 @@ class AppsArea(Area):
         count = {s: sum(r["state"] == s for r in rows) for s in apps.STATES}
         hint = (f"{count['ok'] + count['missing']} apps in your list ({apps.catalog_path()}): "
                 f"{count['missing']} not installed. {count['unlisted']} installed but not in it. "
-                f"{count['preinstalled']} came with the TV (Debloat manages those). s makes the TV match the list.")
+                "s makes the TV match the list.")
         return rows, hint
 
     def update_tag(self, r):
@@ -291,11 +291,10 @@ class AppsArea(Area):
     def describe(self, r):
         text = {"ok": "In your list and on the TV.",
                 "missing": "In your list, not on the TV: i installs it, r drops it from the list.",
-                "unlisted": "On the TV, not in your list: a adds it, d uninstalls it.",
-                "preinstalled": "Came with the TV: disable it in Debloat if you don't want it."}[r["state"]]
+                "unlisted": "On the TV, not in your list: a adds it, d uninstalls it."}[r["state"]]
         if self.update_tag(r):
             text = "A newer release is out: u updates it."
-        if r["source"] == "play" and r["state"] != "preinstalled":
+        if r["source"] == "play":
             text += " The Play Store keeps it updated."
         return f"{r['package']} · {text}"
 
@@ -330,9 +329,8 @@ class AppsArea(Area):
 
     def action_uninstall(self):
         row = self.current()
-        if row is None or not row["installed"] or row["state"] == "preinstalled":
-            return self.say("Uninstall works on one app you installed: move to it first. "
-                            "Apps that came with the TV are disabled in Debloat instead.")
+        if row is None or not row["installed"]:
+            return self.say("Uninstall works on one installed app: move to it first.")
         self.run("uninstall", ["apps", "uninstall", row["package"]])
 
     def action_sideload(self):

@@ -132,7 +132,6 @@ Folders:
 | ↑ update (menu only) | A newer GitHub release is out | `apps update` |
 | not installed | In the list, not on the TV | `apps sync` or `apps install NAME`; `apps drop NAME` if you no longer want it |
 | not in list | On the TV, not in the list | `apps add PACKAGE` to keep it on a new or reset TV, or `apps uninstall PACKAGE` |
-| came with TV | Pre-installed and on the home screen, such as Netflix or YouTube | Nothing here: disable it in Debloat if you don't want it |
 
 `apps sync` makes the TV match the list, so a new or reset TV gets the same set. Uninstalling and dropping from the list are separate steps: `apps uninstall` leaves the app in the list, and `apps drop` leaves it on the TV.
 

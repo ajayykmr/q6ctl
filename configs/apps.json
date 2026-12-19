@@ -46,6 +46,10 @@
       "package": "org.jellyfin.androidtv"
     },
     {
+      "name": "VLC",
+      "package": "org.videolan.vlc"
+    },
+    {
       "name": "Ultimate File Manager",
       "package": "za.kilowatch.ultimatefilemanager"
     },

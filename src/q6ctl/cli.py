@@ -773,7 +773,7 @@ def build_parser():
     g = group(("apps",), "the app list (configs/apps.json) and the TV's apps: compare, sync, install, "
               "update, add, drop, sideload and uninstall")
     add(g, ("apps", "list"), "every app, and how the TV compares to the list: ok, not installed, "
-        "not in list, or came with the TV", cmd_apps_list)
+        "or not in list", cmd_apps_list)
     add(g, ("apps", "sync"), "make the TV match the list: install what's missing, update GitHub apps "
         "(apps not in the list are left alone)", cmd_apps_sync)
     p = add(g, ("apps", "install"), "install apps from the list: GitHub apps directly, "
