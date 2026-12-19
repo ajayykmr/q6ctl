@@ -67,6 +67,8 @@ class Contract(unittest.TestCase):
                          ["--yes", "tweaks", "reset", "--", "x"])
         self.assertEqual(sep(["--device", "--", "status"]), ["--device", "--", "status"])
         self.assertEqual(sep(["--", "--json", "status"]), ["--", "--json", "status"])
+        self.assertEqual(sep(["wallpapers", "sync", "--"]), ["wallpapers", "sync"])
+        self.assertEqual(sep(["backups", "list", "--", "tvbro"]), ["backups", "list", "--", "tvbro"])
 
     def test_no_args_without_terminal(self):
         r = q6()

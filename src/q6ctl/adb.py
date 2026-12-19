@@ -138,8 +138,9 @@ def output(result):
     return " ".join(p for p in (result.stdout.strip(), result.stderr.strip()) if p)
 
 
-def pull(remote, local, check=True, timeout=120):
-    return run(["-s", serial(), "pull", remote, str(local)], check=check, timeout=timeout)
+def pull(remote, local, check=True, timeout=120, keep_times=False):
+    return run(["-s", serial(), "pull", *(["-a"] if keep_times else []), remote, str(local)],
+               check=check, timeout=timeout)
 
 
 def push(local, remote, check=True, timeout=120):

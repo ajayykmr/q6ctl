@@ -33,7 +33,7 @@ from textual.widgets import (ContentSwitcher, DataTable, Footer, Header, Input, 
 from textual.widgets.option_list import Option
 from textual.widgets.selection_list import Selection
 
-from . import (adb, apps, cli, connect, debloat, dns, energy, launcher, paths, projectivy, status, tweaks,
+from . import (adb, apps, backups, cli, connect, debloat, dns, energy, launcher, paths, status, tweaks,
                ui, wallpapers)
 
 # One thing at a time talks to the TV: the status line's read, the areas' reads
@@ -96,6 +96,7 @@ class Area(Vertical):
         super().__init__(id=f"area-{type(self).__name__.lower()}")
         self.rows, self.marks = [], set()
         self.filter_text = ""
+        self.base_hint = ""
         self.in_use = None
         self.loaded = self.loading = self.stale = False
 
@@ -123,8 +124,34 @@ class Area(Vertical):
         keys = {r["key"] for r in rows}
         self.marks &= keys
         self.loaded, self.loading, self.stale = True, False, False
-        self.query_one(".hint", Static).update(Text(hint))
+        self.base_hint = hint
         self.render_rows()
+
+    # The hint: what the area is, then what its keys do right now.
+    def hint_text(self):
+        return self.base_hint
+
+    def scope_text(self):
+        """What the keys that take several rows act on, given the marks and
+        the filter, so "all" is never a surprise."""
+        return ""
+
+    def quick_text(self):
+        """What the area's one-key action (s) does, whatever is marked or filtered."""
+        return ""
+
+    def update_hint(self):
+        if not self.loaded:
+            return
+        lines = (self.hint_text(), self.quick_text(), self.scope_text()) if self.rows else (self.hint_text(),)
+        self.query_one(".hint", Static).update(Text("\n".join(t for t in lines if t)))
+
+    def pool(self):
+        """The rows a key acts on: the marked ones, or else every row shown."""
+        return self.marked() if self.marks else self.visible()
+
+    def narrowing(self):
+        return " matching the filter" if self.filter_text else ""
 
     def visible(self):
         needle = self.filter_text.lower()
@@ -141,6 +168,7 @@ class Area(Vertical):
         if current and current["key"] in keys:
             table.move_cursor(row=keys.index(current["key"]), animate=False)
         self.show_detail(self.current())
+        self.update_hint()
 
     def current(self):
         table = self.query_one(DataTable)
@@ -192,6 +220,7 @@ class Area(Vertical):
         table = self.query_one(DataTable)
         table.update_cell(row["key"], "mark", "●" if row["key"] in self.marks else " ")
         table.action_cursor_down()
+        self.update_hint()
 
     def action_mark_all(self):
         if not self.MULTI:
@@ -232,6 +261,11 @@ class Area(Vertical):
         self.app.run_command(self, label, argv)
 
 
+def _n(count, word, plural=None):
+    """3 files, 1 file."""
+    return f"{count} {word if count == 1 else plural or word + 's'}"
+
+
 def _tick(done):
     return "✓ " if done else "  "
 
@@ -241,7 +275,7 @@ class AppsArea(Area):
     COLUMNS = ("APP", "INSTALLED", "STATE", "SOURCE")
     COMMANDS = ("sync", "install", "update", "add", "drop", "uninstall", "sideload")
     BINDINGS = [Binding("s", "sync", "Sync"), Binding("i", "install", "Install"), Binding("u", "update", "Update"),
-                Binding("a", "add", "Add to list"), Binding("r", "drop", "Drop from list"),
+                Binding("a", "add", "List it"), Binding("r", "drop", "Unlist"),
                 Binding("d", "uninstall", "Uninstall"), Binding("l", "sideload", "Load APKs")]
     MARKS = {"ok": "✓ ok", "missing": "↓ not installed", "unlisted": "+ not in list"}
 
@@ -307,10 +341,28 @@ class AppsArea(Area):
             return self.say("Install works on apps in your list.")
         self.run("install", ["apps", "install", *[r["name"] for r in rows]])
 
+    @staticmethod
+    def updatable(r):
+        return bool(r["listed"] and r["repo"] and r["installed"])
+
+    def scope_text(self):
+        if self.marks:
+            m = self.marked()
+            parts = [f"i installs {sum(r['listed'] for r in m)}",
+                     f"u updates {sum(map(self.updatable, m))} (installed GitHub apps)",
+                     f"a adds {sum(r['state'] == 'unlisted' for r in m)} to the list",
+                     f"r drops {sum(r['listed'] for r in m)} from it"]
+            return (f"Of the {_n(len(m), 'marked app')}: {', '.join(parts)}. Others are skipped; "
+                    "d uninstalls only the current app. Esc clears the marks.")
+        n = sum(map(self.updatable, self.visible()))
+        return (f"No rows marked: i, a, r and d work on the current app; "
+                f"u updates all {_n(n, 'installed GitHub app')}{self.narrowing()}; s works on your whole list. "
+                "Mark rows (Space) to pick several.")
+
     def action_update(self):
-        if not self.marks:
+        if not self.marks and not self.filter_text:
             return self.run("update", ["apps", "update"])
-        rows = [r for r in self.marked() if r["listed"] and r["repo"] and r["installed"]]
+        rows = [r for r in self.pool() if self.updatable(r)]
         if not rows:
             return self.say("Update works on installed apps from GitHub. The Play Store updates the rest.")
         self.run("update", ["apps", "install", *[r["name"] for r in rows]])
@@ -340,8 +392,8 @@ class AppsArea(Area):
 class DebloatArea(Area):
     NAME = "Debloat"
     COLUMNS = ("PACKAGE", "CATEGORY", "ACTION", "RISK", "STATE")
-    COMMANDS = ("apply", "restore")
-    BINDINGS = [Binding("a", "apply", "Apply"), Binding("r", "restore", "Restore"),
+    COMMANDS = ("sync", "apply", "restore")
+    BINDINGS = [Binding("s", "sync", "Debloat all"), Binding("a", "apply", "Apply"), Binding("r", "restore", "Restore"),
                 Binding("c", "category", "Category")]
 
     def __init__(self):
@@ -364,16 +416,25 @@ class DebloatArea(Area):
         self.absent = len(plan) - len(rows)
         return rows, ""
 
-    def show(self, rows, hint):
-        super().show(rows, hint)
-        self.update_hint()
-
-    def update_hint(self):
+    def hint_text(self):
         shown = self.visible()
         done = sum(r["done"] for r in shown)
-        self.query_one(".hint", Static).update(Text(
-            f"Category: {self.category or 'all'} (c changes it) · {done} done · {len(shown) - done} pending"
-            + (f" · {self.absent} catalogued packages aren't on this TV" if self.absent else "")))
+        return (f"Category: {self.category or 'all'} (c changes it) · {done} done · {len(shown) - done} pending"
+                + (f" · {self.absent} catalogued packages aren't on this TV" if self.absent else ""))
+
+    def scope_text(self):
+        if self.marks:
+            n = sum(not r["done"] for r in self.marked())
+            k = sum(r["done"] for r in self.marked())
+            apply = (f"a applies the {_n(n, 'marked pending row')} only" if n
+                     else "None of the marked rows is pending: a does nothing")
+            restore = f"r restores the {_n(k, 'marked applied row')}" if k else "r does nothing (no marked row is applied)"
+            return f"{apply}; {restore}. Esc clears the marks."
+        n = sum(not r["done"] for r in self.visible())
+        narrowed = [w for w, on in (("in this category", self.category), ("matching the filter", self.filter_text)) if on]
+        where = f" {' and '.join(narrowed)}" if narrowed else ""
+        apply = f"No rows marked: a applies all {_n(n, 'pending row')}{where}" if n else "Nothing pending here: a does nothing"
+        return f"{apply}; r restores only the current row. Mark rows (Space) to pick several."
 
     def visible(self):
         return [r for r in super().visible() if not self.category or r["category"] == self.category]
@@ -385,11 +446,19 @@ class DebloatArea(Area):
         names = [None] + sorted({r["category"] for r in self.rows})
         self.category = names[(names.index(self.category) + 1) % len(names)] if self.category in names else None
         self.render_rows()
-        self.update_hint()
+
+    def quick_text(self):
+        n = sum(not r["done"] for r in self.rows)
+        return (f"s debloats all {_n(n, 'pending package')}, whatever is marked or shown." if n
+                else "s: nothing to debloat, every package in the list is done.")
+
+    def action_sync(self):
+        if all(r["done"] for r in self.rows):
+            return self.say("Nothing pending: everything in the debloat list is done.")
+        self.run("debloat all", ["debloat", "apply"])
 
     def action_apply(self):
-        pool = self.marked() if self.marks else self.visible()
-        rows = [r for r in pool if not r["done"]]
+        rows = [r for r in self.pool() if not r["done"]]
         if not rows:
             return self.say("Nothing pending" + (" among the marked rows." if self.marks else "."))
         self.run("apply", ["debloat", "apply", *[r["id"] for r in rows]])
@@ -403,10 +472,11 @@ class DebloatArea(Area):
 
 class WallpapersArea(Area):
     NAME = "Wallpapers"
-    COLUMNS = ("FILE", "THIS PC", "ON TV", "STATE")
+    COLUMNS = ("FILE", "ON THIS PC", "ON TV", "STATE")
     AFFECTS_STATUS = False
-    COMMANDS = ("push", "pull", "delete")
-    BINDINGS = [Binding("p", "push", "Push"), Binding("l", "pull", "Pull"), Binding("d", "delete", "Delete from TV")]
+    COMMANDS = ("sync", "push", "pull", "delete")
+    BINDINGS = [Binding("s", "sync", "Sync both ways"), Binding("p", "push", "Copy to TV"), Binding("l", "pull", "Copy to this PC"),
+                Binding("d", "delete", "Delete from TV")]
     STATES = {"on TV": "✓ on both", "not pushed": "→ this PC only", "TV only": "← TV only", "differs": "≠ differs"}
 
     def fetch(self):
@@ -432,20 +502,43 @@ class WallpapersArea(Area):
         except OSError as e:
             self.say(f"Couldn't open {r['path']}: {e}")
 
+    def scope_text(self):
+        pool = self.pool()
+        new = sum(r["local_size"] is not None and r["device_size"] is None for r in pool)
+        missing = sum(r["device_size"] is not None and r["local_size"] is None for r in pool)
+        on_tv = sum(r["device_size"] is not None for r in pool)
+        if self.marks:
+            return (f"Of the {_n(len(pool), 'marked file')}: p copies {new} to the TV, l copies {missing} to this PC, "
+                    f"d deletes {on_tv} from the TV. Files already on both are skipped. Esc clears the marks.")
+        return (f"No rows marked: p copies the {_n(new, 'file')}{self.narrowing()} only on this PC to the TV; "
+                f"l copies the {_n(missing, 'file')}{self.narrowing()} only on the TV to this PC; "
+                "d deletes only the current file. Mark rows (Space) to pick several.")
+
+    def quick_text(self):
+        to_tv = sum(r["local_size"] is not None and r["device_size"] is None for r in self.rows)
+        to_pc = sum(r["device_size"] is not None and r["local_size"] is None for r in self.rows)
+        differs = sum(r["state"] == "differs" for r in self.rows)
+        return (f"s syncs both ways: {_n(to_tv, 'file')} to the TV, {_n(to_pc, 'file')} to this PC"
+                + ("; 1 file that differs stays as it is." if differs == 1 else
+                   f"; {differs} files that differ stay as they are." if differs else "."))
+
+    def action_sync(self):
+        self.run("sync both ways", ["wallpapers", "sync"])
+
     def action_push(self):
-        if not self.marks:
+        if not self.marks and not self.filter_text:
             return self.run("push new", ["wallpapers", "push"])
-        rows = [r for r in self.marked() if r["local_size"] is not None]
+        rows = [r for r in self.pool() if r["local_size"] is not None]
         if not rows:
-            return self.say("None of the marked files is on this PC.")
+            return self.say("None of these files is on this PC.")
         self.run("push", ["wallpapers", "push", *[r["name"] for r in rows]])
 
     def action_pull(self):
-        if not self.marks:
+        if not self.marks and not self.filter_text:
             return self.run("pull all", ["wallpapers", "pull"])
-        rows = [r for r in self.marked() if r["device_size"] is not None]
+        rows = [r for r in self.pool() if r["device_size"] is not None]
         if not rows:
-            return self.say("None of the marked files is on the TV.")
+            return self.say("None of these files is on the TV.")
         self.run("pull", ["wallpapers", "pull", *[r["name"] for r in rows]])
 
     def action_delete(self):
@@ -466,38 +559,91 @@ def open_file(path):
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-class ProjectivyArea(Area):
-    NAME = "Projectivy"
-    COLUMNS = ("BACKUP", "ON TV", "ON THIS PC")
-    MULTI = False
+class BackupsArea(Area):
+    NAME = "Backups"
+    COLUMNS = ("APP", "BACKUP", "DATE", "ON THIS PC", "ON TV")
     AFFECTS_STATUS = False
-    COMMANDS = ("backup", "restore")
-    BINDINGS = [Binding("b", "backup", "Back up"), Binding("r", "restore", "Restore")]
+    COMMANDS = ("pull", "push")
+    BINDINGS = [Binding("b", "pull", "Copy to this PC"), Binding("r", "push", "Copy to TV"),
+                Binding("o", "older", "Older backups")]
+
+    def __init__(self):
+        super().__init__()
+        self.show_all = False
 
     def fetch(self):
-        on_tv = {r.rsplit("/", 1)[-1] for r in projectivy.remote_backups()}
-        here = {p.name: p for p in projectivy.local_backups()}
-        rows = [{"key": n, "local": here.get(n), "cells": [n, "✓" if n in on_tv else "-", "✓" if n in here else "-"]}
-                for n in sorted(on_tv | set(here), reverse=True)]
-        hint = "b copies the TV's backups to this PC; r copies the current one to the TV for import."
-        if not on_tv:
-            steps = projectivy.EXPORT_STEPS.replace("Then run this again.", "Then press Ctrl+R.")
-            hint += "\n" + steps
+        rows, steps = [], []
+        for app in backups.APPS.values():
+            found = backups.merged(app)
+            for b in found:
+                rows.append({"key": f"{app.key}/{b['name']}", "app": app, "name": b["name"], "local": b["local"],
+                             "latest": b["latest"], "on_tv": b["tv"] is not None,
+                             "cells": [app.name, b["name"], backups.when(b["time"]),
+                                       "✓" if b["local"] else "-", "✓" if b["tv"] else "-"]})
+            if not any(b["tv"] for b in found) and backups.installed(app):
+                steps.append(f"  {app.export}")
+        hint = ("Each app makes and imports its own backup on the TV; q6ctl copies them between the TV and "
+                f"{paths.data_dir() / 'backups'}.")
+        if steps:
+            hint += "\nNo backup on the TV yet for these. Make one with the remote, then press Ctrl+R:\n" + "\n".join(steps)
         return rows, hint
 
-    def action_backup(self):
-        self.run("back up", ["projectivy", "backup"])
+    def hint_text(self):
+        older = sum(not r["latest"] for r in self.rows)
+        if self.show_all:
+            line = "Showing every backup, newest first. o shows only the latest of each app."
+        else:
+            line = f"Showing the latest backup of each app. o shows the {older} older ones too." if older else ""
+        return self.base_hint + (f"\n{line}" if line else "")
 
-    def action_restore(self):
+    def pull_apps(self):
+        """The apps b copies backups of: the marked rows' apps, or else every
+        app shown (None: every app)."""
+        if self.marks:
+            return sorted({r["app"].key for r in self.marked()})
+        return sorted({r["app"].key for r in self.visible()}) if self.filter_text else None
+
+    def scope_text(self):
+        keys = self.pull_apps()
+        copies = 0
+        for k in keys if keys is not None else backups.APPS:
+            on_tv = [r for r in self.rows if r["app"].key == k and r["on_tv"]]  # newest first
+            copies += sum(r["local"] is None for r in (on_tv if self.show_all else on_tv[:1]))
+        names = ", ".join(backups.APPS[k].name for k in keys or [])
+        whose = (f"the marked apps' ({names})" if self.marks else
+                 f"the shown apps' ({names})" if keys is not None else "each app's")
+        what = "backups on the TV, older ones too," if self.show_all else "newest backup on the TV"
+        return (f"{'Marked rows' if self.marks else 'No rows marked'}: b copies {whose} {what} to this PC "
+                f"unless it's here already ({_n(copies, 'file')} to copy); r copies only the current backup to the TV."
+                + (" Esc clears the marks." if self.marks else ""))
+
+    def visible(self):
+        return [r for r in super().visible() if self.show_all or r["latest"]]
+
+    def describe(self, r):
+        app = r["app"]
+        return f"{app.name}: {app.what}." + (f" {app.note}" if app.note else "")
+
+    def action_older(self):
+        self.show_all = not self.show_all
+        self.render_rows()
+
+    def action_pull(self):
+        keys = self.pull_apps()
+        if keys == []:
+            return self.say("No backups shown: clear the filter first.")
+        self.run("copy to this PC", ["backups", "pull", *(keys or []), *(["--all"] if self.show_all else [])])
+
+    def action_push(self):
         row = self.current()
         if row is None or row["local"] is None:
-            return self.say("Restore needs a backup on this PC: press b first.")
-        self.run("restore", ["projectivy", "restore", str(row["local"])])
+            return self.say("Copying to the TV needs a backup on this PC: press b first.")
+        self.run("copy to TV", ["backups", "push", row["app"].key, row["name"]])
 
 
 class DnsArea(Area):
     NAME = "DNS"
-    COLUMNS = ("PROVIDER", "HOSTNAME", "")
+    COLUMNS = ("PROVIDER", "HOSTNAME")
     MULTI = False
     COMMANDS = ("use",)
     BINDINGS = [Binding("enter", "use", "Use")]
@@ -512,12 +658,11 @@ class DnsArea(Area):
             host = p["hostname"] or (in_use if in_use and in_use not in known else None)
             using = bool(in_use) and host == in_use
             rows.append({"key": pid, "hostname": p["hostname"], "custom": not p["hostname"],
-                         "cells": [("● " if using else "○ ") + p["label"], host or "(asks for it)",
-                                   "in use" if using else ""]})
+                         "cells": [("● " if using else "○ ") + p["label"], host or "(asks for it)"]})
         rows.append({"key": "off", "hostname": None, "custom": False,
-                     "cells": [("● " if not in_use else "○ ") + "Off (Android's default)", "", "" if in_use else "in use"]})
+                     "cells": [("● " if not in_use else "○ ") + "Off (Android's default)", ""]})
         self.in_use = in_use
-        return rows, "Enter switches to the current row. The TV's DNS is checked before and after."
+        return rows, "● is the one in use. Enter switches to the current row. The TV's DNS is checked before and after."
 
     def use(self):
         if self.app.busy:
@@ -548,7 +693,7 @@ class EnergyArea(Area):
         now = energy.current()
         rows = [{"key": k, "cells": [("● " if k == now else "○ ") + m["label"], m["standby"], m["debugging"]]}
                 for k, m in energy.MODES.items()]
-        hint = "What stays on the network while the TV is in standby. Enter switches to the current row."
+        hint = "What stays on the network while the TV is in standby. ● is the one in use. Enter switches to the current row."
         if now not in energy.MODES:
             hint += f"\nNow: {energy.describe(now)}."
         return rows, hint
@@ -566,8 +711,8 @@ class TweaksArea(Area):
     NAME = "Tweaks"
     COLUMNS = ("SETTING", "NOW", "TWEAK", "STOCK")
     AFFECTS_STATUS = False
-    COMMANDS = ("apply", "reset")
-    BINDINGS = [Binding("a", "apply", "Apply"), Binding("r", "reset", "Reset")]
+    COMMANDS = ("sync", "apply", "reset")
+    BINDINGS = [Binding("s", "sync", "Tweak all"), Binding("a", "apply", "Apply"), Binding("r", "reset", "Reset")]
 
     def fetch(self):
         now = tweaks.status()
@@ -576,10 +721,22 @@ class TweaksArea(Area):
             value = now.get(key)
             rows.append({"key": key, "cells": [_tick(value == spec["value"]) + spec["label"], value or "default",
                                                spec["value"], spec["stock"]]})
-        return rows, "a applies and r resets the marked settings, or all of them when none is marked."
+        return rows, ""
+
+    def scope_text(self):
+        if self.marks:
+            return f"a applies and r resets the {_n(len(self.marks), 'marked setting')} only. Esc clears the marks."
+        return (f"No rows marked: a applies and r resets all {_n(len(self.visible()), 'setting')}{self.narrowing()}. "
+                "Mark rows (Space) to pick some.")
 
     def keys(self):
-        return [r["key"] for r in (self.marked() or self.rows)]
+        return [r["key"] for r in self.pool()]
+
+    def quick_text(self):
+        return f"s applies all {_n(len(self.rows), 'setting')}, whatever is marked or shown."
+
+    def action_sync(self):
+        self.run("tweak all", ["tweaks", "apply", *[r["key"] for r in self.rows]])
 
     def action_apply(self):
         self.run("apply", ["tweaks", "apply", *self.keys()])
@@ -642,7 +799,7 @@ class TvArea(Area):
         self.run("pair again", ["connect", "--pair"])
 
 
-AREAS = (AppsArea, DebloatArea, WallpapersArea, ProjectivyArea, DnsArea, EnergyArea, TweaksArea, HomeArea, TvArea)
+AREAS = (AppsArea, DebloatArea, WallpapersArea, BackupsArea, DnsArea, EnergyArea, TweaksArea, HomeArea, TvArea)
 
 
 # --- main screen -------------------------------------------------------------
@@ -671,7 +828,7 @@ class MainScreen(Screen):
                 yield from self.app.areas
         yield Static("", id="state", markup=False)
         yield RichLog(wrap=True, min_width=20, id="log")
-        yield Footer()
+        yield Footer(compact=True)
 
     def on_mount(self):
         self.query_one(RichLog).can_focus = False
@@ -1038,7 +1195,8 @@ class Q6App(App):
             line.update(Text(text))
 
     def write_log(self, text, kind):
-        style = {"error": "bold red", "warn": "yellow", "debug": "dim", "title": "bold"}.get(kind, "")
+        theme = self.current_theme  # the theme's own colors, not the terminal's
+        style = {"error": f"bold {theme.error}", "warn": theme.warning, "debug": "dim", "title": "bold"}.get(kind, "")
         for log in self._main_query("#log"):
             log.write(Text(text, style=style))
 

@@ -17,8 +17,8 @@ Run `q6ctl` for a menu. Every menu entry is also a command, so scripts and AI ag
 | Home launcher | `launcher set`, `launcher restore` | `launcher restore` |
 | Debloat | `debloat apply [PACKAGE...] [--category C]`, `debloat restore [PACKAGE...] [--all]` | `debloat restore` (APKs stay on `/system`) |
 | Apps | `apps list`, `apps sync`, `apps install [NAME...]`, `apps update`, `apps add [PACKAGE...] [--all]`, `apps drop [NAME...]`, `apps sideload [FILE...]`, `apps uninstall [PACKAGE]` | `apps drop` undoes `apps add`; uninstall can't be reversed |
-| Wallpapers | `wallpapers list`, `wallpapers push [FILE...]`, `wallpapers pull [NAME...]`, `wallpapers remove [NAME...]` | `wallpapers remove` |
-| Projectivy settings | `projectivy backup`, `projectivy restore [FILE]` | |
+| Wallpapers | `wallpapers list`, `wallpapers sync`, `wallpapers push [FILE...]`, `wallpapers pull [NAME...]`, `wallpapers remove [NAME...]` | `wallpapers remove` |
+| App backups | `backups list [--all]`, `backups pull [APP...] [--all]`, `backups push APP [BACKUP]` | |
 | DNS ad blocking | `dns set [HOSTNAME]`, `dns off` | `dns off` |
 | Energy mode | `energy set [low\|optimized\|increased]` | `energy set low` (the TV's default) |
 | Tweaks | `tweaks apply [KEY...]`, `tweaks reset [KEY...]` | `tweaks reset` |
@@ -61,7 +61,7 @@ In the Low energy mode (the TV's default), the TV drops Wi-Fi in standby, and An
 The menu is one full-screen view. The top line shows the TV's status, the areas above are listed on the left, and the chosen area fills the right as a live table of what's on the TV. Results appear at the bottom.
 
 - `1` to `9` or the arrows pick an area; Tab moves between the areas and the table.
-- Single-letter keys act on the table, and the bottom line lists them. A key acts on the marked rows, or on the current row when none is marked; keys that apply or reset in bulk act on every row then. Enter uses the current row where that makes sense, such as picking a DNS provider or energy mode, or opening a wallpaper on this PC.
+- Single-letter keys act on the table, and the bottom line lists them. A key acts on the marked rows, or on the current row when none is marked; keys that apply or reset in bulk act on every row shown then. The line above the table says what each key will act on. `s` does the whole job in one key, whatever is marked or shown: Sync in Apps, Sync both ways in Wallpapers, Debloat all, Tweak all. Enter uses the current row where that makes sense, such as picking a DNS provider or energy mode, or opening a wallpaper on this PC.
 - Space marks a row, Ctrl+A marks or unmarks every row, `/` filters the rows.
 - Esc clears the filter, then the marks, cancels a question, or stops a wait for the TV.
 - Ctrl+R reads the TV again, Ctrl+P finds any action by name, `L` makes the results taller, `q` quits, and Ctrl-C quits from anywhere.
@@ -72,9 +72,21 @@ Each action asks for what it needs in a dialog. Before a change that needs `--ye
 Same thing as a command:  q6ctl tweaks apply --yes
 ```
 
+## App backups
+
+Some apps can back up their own settings, from their own menu on the TV. q6ctl works with each app's latest backup: it copies it to `data/backups/` on this PC (`backups pull`, or `b` in the menu's Backups area) and back to the TV for the app to import (`backups push`, or `r`). Older backups are listed with `--all`, or `o` in the menu, and copied with `backups pull --all` (`b` while they show). Making and importing a backup always happens in the app:
+
+| App | What its backup holds | Make one on the TV | Import it on the TV |
+|---|---|---|---|
+| Projectivy | All its settings | Nothing to do: it backs up on its own after changes. To keep a specific state, Settings > Backup & Restore > Export settings, and save it in Download | Settings > Backup & Restore > Import settings, then pick the file in Download |
+| SmartTube | All its settings, **including your YouTube sign-in**: keep the copy private | Settings > Backup/Restore > Local backup > Backup app data (allow All files access if asked) | Same place > Restore app data |
+| TV Bro | Bookmarks only | Bookmarks > ⋮ > Export bookmarks | Bookmarks > ⋮ > Import bookmarks > Other files |
+
+Projectivy keeps its backups in its own folder on the TV, which q6ctl reads directly; exports you save anywhere in the TV's shared storage are copied too. SmartTube saves each backup as a zip in `Documents/SmartTubeBackup` on the TV, under the same name every time, so q6ctl names each copy by the time it was made. Its Restore reads a zip from `Android/media/org.smarttube.stable`, so `backups push smarttube` copies it there. Jellyfin, Wholphin and LocalSend have no backup of their own (Jellyfin keeps some settings on your Jellyfin server, and Wholphin can save its home layout there), and the streaming apps keep everything in your account. Android's own app backup is off on this TV, and `adb backup` copies no data from apps made for Android 12 or later, which all of these are.
+
 ## Adding wallpapers
 
-Put videos (`.mp4`, `.mkv`, `.webm`, `.m4v`, `.mov`) or images (`.jpg`, `.jpeg`, `.png`, `.webp`) in `data/wallpapers` in your clone and run `q6ctl wallpapers push`. The first push also says which Projectivy setting shows them. `q6ctl wallpapers pull` copies the TV's wallpapers back into the folder.
+Put videos (`.mp4`, `.mkv`, `.webm`, `.m4v`, `.mov`) or images (`.jpg`, `.jpeg`, `.png`, `.webp`) in `data/wallpapers` in your clone and run `q6ctl wallpapers push`. The first push also says which Projectivy setting shows them. `q6ctl wallpapers pull` copies the TV's wallpapers back into the folder, and `q6ctl wallpapers sync` copies each side's missing files to the other without replacing any.
 
 Sites with free video wallpaper downloads:
 
@@ -83,9 +95,8 @@ Sites with free video wallpaper downloads:
 | [MotionBGs](https://motionbgs.com/) | Games, films, anime, nature; most in 4K and 1080p MP4 |
 | [MoeWalls](https://moewalls.com/) | Anime, games, films; filter by resolution. Lookalike domains such as moewalls.org are different sites |
 | [DesktopHut](https://www.desktophut.com/) | A large mixed collection, including reposts of Wallpaper Engine videos |
-| [Pexels Videos](https://www.pexels.com/videos/) | Stock footage of nature and cities, free to use without credit under the [Pexels license](https://www.pexels.com/license/) |
 
-Most wallpapers on the first three are fan-made or taken from games and films, so keep them for personal use. 4K video decodes the whole time it's on screen; if the launcher feels slow, use the 1080p version.
+Most wallpapers on these sites are fan-made or taken from games and films, so keep them for personal use. 4K video decodes the whole time it's on screen; if the launcher feels slow, use the 1080p version.
 
 ## Scripts and AI agents
 
@@ -109,7 +120,7 @@ A flag wins over the environment variable. `GITHUB_TOKEN`, if set, is sent to th
 
 Folders:
 
-- **Data folder:** `data/` in your clone, on every OS. It holds your files: `wallpapers/`, `apk/` (APKs for `apps sideload`) and `projectivy-backups/`. The folders come with the clone; git ignores what you put in them, so it's never committed, but deleting the clone deletes it, and so does `git clean -x`. A clone inside a synced folder (iCloud Desktop & Documents, OneDrive) uploads it too. `Q6CTL_DATA_DIR` moves the whole folder.
+- **Data folder:** `data/` in your clone, on every OS. It holds your files: `wallpapers/`, `apk/` (APKs for `apps sideload`) and `backups/` (copies of app backups). The folders come with the clone; git ignores what you put in them, so it's never committed, but deleting the clone deletes it, and so does `git clean -x`. A clone inside a synced folder (iCloud Desktop & Documents, OneDrive) uploads it too. `Q6CTL_DATA_DIR` moves the whole folder.
 - **Cache folder:** the OS's own. adb, when q6ctl downloads it, goes there: `~/.cache/q6ctl` on Linux, `~/Library/Caches/q6ctl` on macOS, `%LOCALAPPDATA%\q6ctl\Cache` on Windows.
 
 ### Your lists

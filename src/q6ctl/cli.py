@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from urllib.error import URLError
 
-from . import (__version__, apps, connect, debloat, dns, energy, launcher, projectivy,
+from . import (__version__, apps, backups, connect, debloat, dns, energy, launcher, paths,
                status, tweaks, ui, wallpapers)
 
 DESCRIPTION = """\
@@ -544,6 +544,35 @@ def cmd_wallpapers_pull(args):
     _emit_results(wallpapers.pull(planned, folder), "name")
 
 
+def cmd_wallpapers_sync(args):
+    """Both ways, without replacing anything: files only on this PC go to the
+    TV, files only on the TV come here. A file on both that differs stays as it is."""
+    _device(args)
+    folder = _wall_dir(args)
+    on_tv = wallpapers.device_files()
+    here = {p.name: p for p in wallpapers.local_files(folder)}
+    to_tv = [p for n, p in sorted(here.items()) if n not in on_tv]
+    to_pc = [n for n in sorted(on_tv) if n not in here and Path(n).suffix.lower() in wallpapers.MEDIA_EXTENSIONS]
+    differs = [n for n in sorted(here) if n in on_tv and on_tv[n] != here[n].stat().st_size]
+    note = (f"Left as they are, different on each side: {', '.join(differs)}. "
+            "`q6ctl wallpapers push --force NAME` or `q6ctl wallpapers pull --force NAME` picks a side.") if differs else ""
+    if ui.opts.dry_run:
+        lines = [f"{'to the TV':14} {p.name}" for p in to_tv] + [f"{'to this PC':14} {n}" for n in to_pc]
+        return _dry_run({"folder": str(folder), "to_tv": [p.name for p in to_tv], "to_pc": to_pc, "differs": differs},
+                        "\n".join(lines or ["Already in sync."]) + (f"\n{note}" if note else ""))
+    results = wallpapers.push(to_tv) if to_tv else []
+    if to_pc:
+        results += wallpapers.pull(wallpapers.plan_pull(to_pc, folder, False, on_tv), folder)
+    if note:
+        ui.info(note)
+    if not results:
+        ui.emit([], "Already in sync.")
+        return
+    if to_tv and not on_tv:
+        ui.info(wallpapers.SETUP)
+    _emit_results(results, "name")
+
+
 def cmd_wallpapers_remove(args):
     _device(args)
     if not args.names:
@@ -562,30 +591,59 @@ def cmd_wallpapers_remove(args):
     _emit_results(wallpapers.remove(args.names), "name")
 
 
-# --- projectivy --------------------------------------------------------------
+# --- backups -----------------------------------------------------------------
 
-def cmd_projectivy_backup(args):
+def _backup_apps(keys):
+    return [backups.check_app(k) for k in keys] if keys else list(backups.APPS.values())
+
+
+def cmd_backups_list(args):
     _device(args)
-    if not projectivy.remote_backups():
-        raise ui.Failure(projectivy.EXPORT_STEPS)
-    if ui.opts.dry_run:
-        return _dry_run({"remote": projectivy.remote_backups()},
-                        "Would pull:\n" + "\n".join(f"  {r}" for r in projectivy.remote_backups()))
-    results = projectivy.pull_new()
-    ui.emit(results, "\n".join(f"{r['status']:13} {r['local'] or r['remote']}" for r in results))
+    rows = []
+    for app in _backup_apps(args.apps):
+        found = backups.merged(app)
+        for b in found if args.all else found[:1]:
+            rows.append({"app": app.key, "name": b["name"], "time": b["time"], "latest": b["latest"],
+                         "on_tv": b["tv"] is not None, "on_pc": b["local"] is not None,
+                         "older": len(found) - 1 if b["latest"] else None})
+        if not found:
+            rows.append({"app": app.key, "name": None, "time": None, "latest": False,
+                         "on_tv": False, "on_pc": False, "older": 0})
+    text = ui.table([(backups.APPS[r["app"]].name, r["name"] or "(none yet)", backups.when(r["time"]),
+                      "yes" if r["on_pc"] else "-", "yes" if r["on_tv"] else "-",
+                      "" if r["older"] is None or r["name"] is None else str(r["older"]))
+                     for r in rows], ("app", "backup", "date", "on this pc", "on tv", "older"))
+    if not args.all and any(r["older"] for r in rows):
+        text += "\nThe latest backup of each app. --all lists the older ones too."
+    ui.emit({"backups": rows, "folder": str(paths.data_dir() / "backups")}, text)
 
 
-def cmd_projectivy_restore(args):
+def cmd_backups_pull(args):
     _device(args)
-    if not args.file:
-        local = list(reversed(projectivy.local_backups()))
-        if not local:
-            raise ui.Failure("No local backups. Run `q6ctl projectivy backup` first.")
-        args.file = str(ui.select("Backup to restore:", [(p.name, p) for p in local], flag="FILE", what="A backup file"))
+    results = []
+    for app in _backup_apps(args.apps):
+        found = backups.pull(app, dry_run=ui.opts.dry_run, everything=args.all)
+        if not found:
+            ui.info(f"No {app.name} backup on the TV. To make one, with the remote: {app.export}")
+        results += found
+    lines = [f"{backups.APPS[r['app']].name}: {r['status']}  {r.get('local') or r['remote']}" for r in results]
+    ui.emit(results, "\n".join(lines) + ("\n(dry run: nothing changed)" if ui.opts.dry_run else ""))
+    _fail_if(results)
+
+
+def cmd_backups_push(args):
+    _device(args)
+    app = backups.check_app(args.app)
+    if args.backup:
+        local = backups.find_local(app, args.backup)
+    else:
+        local = next((b["local"] for b in backups.merged(app) if b["local"]), None)
+        if local is None:
+            raise ui.Failure(f"No {app.name} backups on this PC. Run `q6ctl backups pull {app.key}` first.")
+    r = backups.push(app, local, dry_run=ui.opts.dry_run)
     if ui.opts.dry_run:
-        return _dry_run({"file": args.file}, f"Would copy {args.file} to {projectivy.REMOTE_DIR} on the TV.")
-    r = projectivy.push(args.file)
-    ui.emit(r, r["next"])
+        return _dry_run(r, f"Would copy {r['local']} to {r['remote']} on the TV.")
+    ui.emit(r, f"Copied to {r['remote']} on the TV. To finish, with the remote: {r['next']}")
 
 
 # --- dns ---------------------------------------------------------------------
@@ -812,13 +870,25 @@ def build_parser():
     p.add_argument("names", nargs="*", metavar="NAME")
     p.add_argument("--dir", help="wallpapers folder")
     p.add_argument("--force", action="store_true", help="replace a local file of the same name that differs")
+    p = add(g, ("wallpapers", "sync"), "copy each side's missing wallpapers to the other (nothing is replaced)",
+            cmd_wallpapers_sync)
+    p.add_argument("--dir", help="wallpapers folder")
     p = add(g, ("wallpapers", "remove"), "delete wallpapers from the TV (local copies stay)", cmd_wallpapers_remove)
     p.add_argument("names", nargs="*", metavar="NAME")
 
-    g = group(("projectivy",), "back up and restore Projectivy's own settings")
-    add(g, ("projectivy", "backup"), "pull Projectivy settings exports from the TV", cmd_projectivy_backup)
-    p = add(g, ("projectivy", "restore"), "copy a settings backup to the TV for Projectivy to import", cmd_projectivy_restore)
-    p.add_argument("file", nargs="?", metavar="FILE")
+    g = group(("backups",), "copy apps' own backups between the TV and this PC "
+              "(Projectivy settings, SmartTube settings, TV Bro bookmarks)")
+    p = add(g, ("backups", "list"), "each app's latest backup, on the TV or this PC", cmd_backups_list)
+    p.add_argument("apps", nargs="*", metavar="APP", choices=list(backups.APPS), help=", ".join(backups.APPS))
+    p.add_argument("--all", action="store_true", help="list older backups too")
+    p = add(g, ("backups", "pull"), "copy each app's latest backup from the TV to this PC "
+            "(make it in the app first)", cmd_backups_pull)
+    p.add_argument("apps", nargs="*", metavar="APP", choices=list(backups.APPS), help=", ".join(backups.APPS))
+    p.add_argument("--all", action="store_true", help="copy older backups on the TV too")
+    p = add(g, ("backups", "push"), "copy a backup to the TV for its app to import", cmd_backups_push)
+    p.add_argument("app", metavar="APP", choices=list(backups.APPS), help=", ".join(backups.APPS))
+    p.add_argument("backup", nargs="?", metavar="BACKUP",
+                   help="its name (or part of it) or path on this PC (default: the latest on this PC)")
 
     g = group(("dns",), "ad blocking with Private DNS (DNS-over-TLS)")
     p = add(g, ("dns", "set"), "use a DNS-over-TLS provider (default from the provider list)", cmd_dns_set)
@@ -868,8 +938,12 @@ def _command_separator(argv):
 
     POSIX lets `--` end the options before any operand, the command name
     included, but argparse's subparsers then reject `--` as a command. A `--`
-    after the full command (before its own operands) is left to argparse."""
+    after the full command (before its own operands) is left to argparse,
+    except a last one with nothing after it, which argparse rejects for a
+    command that takes no operands: it ends the options and changes nothing."""
     argv = list(argv)
+    if argv and argv[-1] == "--":
+        argv.pop()
     path, i = (), 0
     while i < len(argv):
         children = {p[len(path)] for p in SUBPARSERS if len(p) > len(path) and p[:len(path)] == path}

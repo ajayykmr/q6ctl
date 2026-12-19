@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from q6ctl import adb, apps, connect, debloat, dns, launcher, paths, projectivy, tweaks, ui, wallpapers
+from q6ctl import adb, apps, backups, connect, debloat, dns, launcher, paths, tweaks, ui, wallpapers
 
 
 def result(stdout="", returncode=0, stderr=""):
@@ -329,10 +329,11 @@ class ReviewFixes(TempState):
         self.assertFalse(seen[0].parent.exists())
 
     def test_backup_names_from_the_tv_stay_in_the_folder(self):
+        app = backups.APPS["projectivy"]
         with mock.patch.dict(os.environ, {"Q6CTL_DATA_DIR": self.tmp.name}), \
-                mock.patch.object(projectivy, "remote_backups", lambda: ["/sdcard/Download/..\\..\\x.plbackup"]), \
-                mock.patch.object(projectivy.adb, "pull") as pull:
-            r = projectivy.pull_new()
+                mock.patch.object(backups, "on_tv", lambda a: [{"name": "..\\..\\x.plbackup", "path": "p"}]), \
+                mock.patch.object(backups.adb, "pull") as pull:
+            r = backups.pull(app)
         self.assertEqual(r[0]["status"], "skipped-unsafe-name")
         pull.assert_not_called()
 
@@ -501,7 +502,7 @@ class Folders(unittest.TestCase):
         self.assertEqual(paths.data_dir(), clone / "data")
         self.assertEqual(paths.wallpapers_dir(), clone / "data" / "wallpapers")
         self.assertEqual(paths.apk_dir(), clone / "data" / "apk")
-        self.assertEqual(projectivy.backups_dir(), clone / "data" / "projectivy-backups")
+        self.assertEqual(backups.local_dir(backups.APPS["smarttube"]), clone / "data" / "backups" / "smarttube")
 
     def test_the_lists_live_in_configs(self):
         clone = Path(__file__).resolve().parents[1]

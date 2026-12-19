@@ -32,15 +32,23 @@ FIXTURES = {
             category="google-unused", done=False, note=""),
     ],
     menu.DnsArea: [
-        row("adguard", "● AdGuard", "dns.adguard-dns.com", "in use", hostname="dns.adguard-dns.com", custom=False),
-        row("custom", "○ Custom", "(asks for it)", "", hostname=None, custom=True),
-        row("off", "○ Off", "", "", hostname=None, custom=False),
+        row("adguard", "● AdGuard", "dns.adguard-dns.com", hostname="dns.adguard-dns.com", custom=False),
+        row("custom", "○ Custom", "(asks for it)", hostname=None, custom=True),
+        row("off", "○ Off", "", hostname=None, custom=False),
     ],
     menu.WallpapersArea: [
         row("here.mp4", "here.mp4", "30 MB", "30 MB", "✓ on both", name="here.mp4", path="/w/here.mp4",
             local_size=30, device_size=30, state="on TV"),
         row("tv.mp4", "tv.mp4", "-", "40 MB", "← TV only", name="tv.mp4", path="/w/tv.mp4",
             local_size=None, device_size=40, state="TV only"),
+    ],
+    menu.BackupsArea: [
+        row("smarttube/st-2", "SmartTube", "st-2", "2026-12-19 21:00", "✓", "✓", app=menu.backups.APPS["smarttube"],
+            name="st-2", local="/b/st-2", latest=True, on_tv=True),
+        row("smarttube/st-1", "SmartTube", "st-1", "2026-12-01 10:00", "✓", "-", app=menu.backups.APPS["smarttube"],
+            name="st-1", local="/b/st-1", latest=False, on_tv=False),
+        row("tvbro/tv-1.html", "TV Bro", "tv-1.html", "2026-12-19 20:00", "-", "✓", app=menu.backups.APPS["tvbro"],
+            name="tv-1.html", local=None, latest=True, on_tv=True),
     ],
     menu.EnergyArea: [row(k, k, "", "") for k in ("low", "optimized", "increased")],
     menu.TweaksArea: [row(k, k, "", "", "") for k in ("window_animation_scale", "screensaver_enabled")],
@@ -182,12 +190,126 @@ class MenuTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([r[0] for r in self.ran], ["sync", "drop"])
             self.assertEqual(self.ran[1][1].names, ["Play App"])
 
+    async def test_backups_copy_both_ways(self):
+        async with self.make_app(cmd_backups_pull=self.record("pull"),
+                                 cmd_backups_push=self.record("push")).run_test(size=(120, 36)) as pilot:
+            await self.ready(pilot, menu.BackupsArea)
+            await pilot.press("b")
+            await self.finished(pilot)
+            await pilot.press("r")  # SmartTube's latest, st-2, is on this PC
+            await self.finished(pilot)
+            await pilot.press("down", "r")  # TV Bro's isn't: nothing runs
+            await pilot.pause(0.2)
+            self.assertEqual([r[0] for r in self.ran], ["pull", "push"])
+            self.assertEqual((self.ran[0][1].apps, self.ran[0][1].all), ([], False))
+            self.assertEqual((self.ran[1][1].app, self.ran[1][1].backup), ("smarttube", "st-2"))
+
+    async def test_backups_show_the_latest_and_o_shows_older_ones(self):
+        async with self.make_app(cmd_backups_pull=self.record("pull"),
+                                 cmd_backups_push=self.record("push")).run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.BackupsArea)
+            self.assertEqual([r["key"] for r in area.visible()], ["smarttube/st-2", "tvbro/tv-1.html"])
+            await pilot.press("o")
+            self.assertEqual(len(area.visible()), 3)
+            await pilot.press("down", "r")  # the older SmartTube backup
+            await self.finished(pilot)
+            await pilot.press("b")  # copies every backup on the TV while older ones show
+            await self.finished(pilot)
+            self.assertEqual(self.ran[0][1].backup, "st-1")
+            self.assertTrue(self.ran[1][1].all)
+            await pilot.press("o")
+            self.assertEqual(len(area.visible()), 2)
+
     async def test_debloat_apply_without_marks_takes_every_pending_row(self):
         async with self.make_app(cmd_debloat_apply=self.record("apply")).run_test(size=(120, 36)) as pilot:
             await self.ready(pilot, menu.DebloatArea)
             await pilot.press("a")
             await self.finished(pilot)
             self.assertEqual(self.ran[0][1].packages, ["b.pending", "c.pending"])
+
+    async def test_debloat_says_what_apply_does(self):
+        async with self.make_app().run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.DebloatArea)
+            self.assertIn("No rows marked: a applies all 2 pending rows;", area.scope_text())
+            await pilot.press("c")  # google-unused
+            self.assertIn("all 1 pending row in this category;", area.scope_text())
+            await pilot.press("c", "c")  # back to all
+            await pilot.press("down", "space")  # b.pending
+            self.assertIn("a applies the 1 marked pending row only", area.scope_text())
+            await pilot.press("escape", "up", "up", "space")  # a.done only (marking moved the cursor down)
+            self.assertIn("None of the marked rows is pending", area.scope_text())
+            self.assertIn("r restores the 1 marked applied row", area.scope_text())
+
+    async def filter(self, pilot, text):
+        await pilot.press("slash", *text, "enter")
+        await pilot.pause(0.1)
+
+    async def test_tweaks_apply_takes_only_the_rows_the_filter_shows(self):
+        async with self.make_app(cmd_tweaks_apply=self.record("apply")).run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.TweaksArea)
+            self.assertIn("a applies and r resets all 2 settings.", area.scope_text())
+            await self.filter(pilot, "screen")
+            self.assertIn("all 1 setting matching the filter", area.scope_text())
+            await pilot.press("a")
+            await self.finished(pilot)
+            self.assertEqual(self.ran[0][1].keys, ["screensaver_enabled"])
+
+    async def test_wallpapers_say_what_push_and_pull_copy(self):
+        async with self.make_app(cmd_wallpapers_pull=self.record("pull")).run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.WallpapersArea)
+            self.assertIn("p copies the 0 files only on this PC", area.scope_text())
+            self.assertIn("l copies the 1 file only on the TV", area.scope_text())
+            await pilot.press("l")  # no filter, no marks: every file on the TV
+            await self.finished(pilot)
+            await self.filter(pilot, "here")
+            await pilot.press("l")  # the filter shows here.mp4 only
+            await self.finished(pilot)
+            self.assertEqual([r[1].names for r in self.ran], [[], ["here.mp4"]])
+
+    async def test_apps_update_with_a_filter_takes_the_apps_shown(self):
+        async with self.make_app(cmd_apps_update=self.record("update"),
+                                 cmd_apps_install=self.record("install")).run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.AppsArea)
+            self.assertIn("u updates all 1 installed GitHub app;", area.scope_text())
+            await pilot.press("u")
+            await self.finished(pilot)
+            await self.filter(pilot, "Gh")
+            await pilot.press("u")
+            await self.finished(pilot)
+            self.assertEqual([r[0] for r in self.ran], ["update", "install"])
+            self.assertEqual(self.ran[1][1].names, ["Gh App"])
+            await pilot.press("escape", "space")  # clear the filter, mark Gh App
+            self.assertIn("Of the 1 marked app: i installs 1, u updates 1", area.scope_text())
+
+    async def test_backups_say_whose_backups_b_copies(self):
+        async with self.make_app(cmd_backups_pull=self.record("pull")).run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.BackupsArea)
+            self.assertIn("b copies each app's newest backup on the TV to this PC unless it's here already "
+                          "(1 file to copy)", area.scope_text())
+            await self.filter(pilot, "TV Bro")
+            self.assertIn("the shown apps' (TV Bro)", area.scope_text())
+            await pilot.press("b")
+            await self.finished(pilot)
+            self.assertEqual(self.ran[0][1].apps, ["tvbro"])
+
+    async def test_s_is_the_one_key_action_whatever_is_marked(self):
+        async with self.make_app(cmd_debloat_apply=self.record("debloat"), cmd_tweaks_apply=self.record("tweaks"),
+                                 cmd_wallpapers_sync=self.record("wallpapers")).run_test(size=(120, 36)) as pilot:
+            area = await self.ready(pilot, menu.DebloatArea)
+            self.assertIn("s debloats all 2 pending packages", area.quick_text())
+            await pilot.press("down", "space", "s")  # a mark doesn't narrow s
+            await self.finished(pilot)
+            area = await self.ready(pilot, menu.TweaksArea)
+            await self.filter(pilot, "screen")
+            await pilot.press("s")  # nor does a filter
+            await self.finished(pilot)
+            area = await self.ready(pilot, menu.WallpapersArea)
+            self.assertIn("s syncs both ways: 0 files to the TV, 1 file to this PC.", area.quick_text())
+            await pilot.press("s")
+            await self.finished(pilot)
+            self.assertEqual([r[0] for r in self.ran], ["debloat", "tweaks", "wallpapers"])
+            self.assertEqual(self.ran[0][1].packages, [])
+            self.assertEqual(self.ran[1][1].keys, ["window_animation_scale", "screensaver_enabled"])
 
     async def test_debloat_category_filter(self):
         async with self.make_app(cmd_debloat_apply=self.record("apply")).run_test(size=(120, 36)) as pilot:
